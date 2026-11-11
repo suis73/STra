@@ -123,6 +123,7 @@ xcodebuild -project "STra.xcodeproj" -scheme "STra" clean
 ### Dependencies
 - Avoid adding dependencies without explicit approval.
 - If a dependency is added, document it in this file.
+- Experimental dual-engine OCR packages bundle PP-OCRv6 Small, ONNX Runtime CPU, Tesseract OSD, Leptonica, and OpenCV. The pinned versions and packaging inputs are in [prepare-local-ocr.sh](scripts/build/prepare-local-ocr.sh).
 
 ### Testing Guidance
 - Prefer XCTest for native Swift tests.

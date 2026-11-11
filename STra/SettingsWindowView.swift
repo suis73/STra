@@ -340,6 +340,21 @@ struct GeneralSettingsView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
 
+                    ToggleRow(title: L("Dual-engine OCR (Experimental)"), isOn: $model.settings.dualOCREnabled)
+
+                    if model.settings.dualOCREnabled {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Stepper(value: $model.settings.ocrVisionPreference, in: 0...1_000, step: 50) {
+                                Text("\(L("Prefer Vision for")) · \(model.settings.ocrVisionPreference) ms")
+                            }
+                            Stepper(value: $model.settings.ocrVisionValidation, in: 100...5_000, step: 100) {
+                                Text("\(L("Vision verification limit")) · \(model.settings.ocrVisionValidation) ms")
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                    }
+
                     Divider()
                         .padding(.horizontal, 14)
                         .opacity(0.5)

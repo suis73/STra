@@ -356,6 +356,18 @@ final class SettingsStore: ObservableObject {
     @Published var ocrPreferredLanguages: [String] {
         didSet { defaults.set(ocrPreferredLanguages, forKey: AppSettingKey.ocrPreferredLanguages) }
     }
+    @Published var dualOCREnabled: Bool {
+        didSet { defaults.set(dualOCREnabled, forKey: AppSettingKey.dualOCREnabled) }
+    }
+    @Published var ocrVisionPreference: Int {
+        didSet { defaults.set(ocrVisionPreference, forKey: AppSettingKey.ocrVisionPreference) }
+    }
+    @Published var ocrVisionValidation: Int {
+        didSet { defaults.set(ocrVisionValidation, forKey: AppSettingKey.ocrVisionValidation) }
+    }
+    var ocrTiming: OCRTiming {
+        OCRTiming(preference: ocrVisionPreference, validation: ocrVisionValidation)
+    }
     @Published var bidirectionalTranslationEnabled: Bool {
         didSet { defaults.set(bidirectionalTranslationEnabled, forKey: AppSettingKey.bidirectionalTranslationEnabled) }
     }
@@ -525,6 +537,13 @@ final class SettingsStore: ObservableObject {
         var seenOCRLanguages = Set<String>()
         ocrPreferredLanguages = (defaults.stringArray(forKey: AppSettingKey.ocrPreferredLanguages) ?? [])
             .filter { !$0.isEmpty && seenOCRLanguages.insert($0).inserted }
+        dualOCREnabled = defaults.bool(forKey: AppSettingKey.dualOCREnabled)
+        let ocrTiming = OCRTiming(
+            preference: defaults.object(forKey: AppSettingKey.ocrVisionPreference) as? Int ?? OCRTiming.defaultPreference,
+            validation: defaults.object(forKey: AppSettingKey.ocrVisionValidation) as? Int ?? OCRTiming.defaultValidation
+        )
+        ocrVisionPreference = ocrTiming.preference
+        ocrVisionValidation = ocrTiming.validation
         bidirectionalTranslationEnabled = Self.loadBidirectionalTranslationEnabled(defaults: defaults)
         debugShowOcrRegion = debugShowOcrRegionValue ?? false
 

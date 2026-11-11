@@ -28,6 +28,11 @@ cmd_sign() {
 
     # Sign embedded frameworks first (inside-out order)
     if [ -d "$APP_DIR/Contents/Frameworks" ]; then
+        for dylib in "$APP_DIR/Contents/Frameworks"/*.dylib; do
+            if [ -f "$dylib" ]; then
+                codesign --force --options runtime --sign "$SIGNING_IDENTITY" --timestamp "$dylib"
+            fi
+        done
         for framework in "$APP_DIR/Contents/Frameworks"/*.framework; do
             if [ -d "$framework" ]; then
                 echo "==> Signing embedded framework: $(basename "$framework")"

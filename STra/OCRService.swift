@@ -16,7 +16,7 @@ struct RecognizedWord: Equatable, Sendable {
     var context: Context? = nil
 }
 
-struct RecognizedTextLine: Equatable {
+struct RecognizedTextLine: Equatable, Sendable {
     var text: String
     var boundingBox: CGRect
 }
@@ -67,10 +67,10 @@ final class OCRService {
         for waiter in preparationWaiters.values { waiter.finish() }
     }
 
-    func resumePreparationAfterWake(preferredLanguages: [String]) {
+    func resumePreparationAfterWake(preferredLanguages: [String], eagerly: Bool = true) {
         guard isPreparationSuspended else { return }
         isPreparationSuspended = false
-        startPreparation(preferredLanguages: preferredLanguages)
+        if eagerly { startPreparation(preferredLanguages: preferredLanguages) }
     }
 
     private func startPreparation(preferredLanguages: [String], mode: OCRRecognitionMode) {
@@ -353,7 +353,7 @@ final class OCRService {
         tokenRanges(in: text).map { String(text[$0]) }
     }
 
-    nonisolated private static func tokenRanges(in text: String) -> [Range<String.Index>] {
+    nonisolated static func tokenRanges(in text: String) -> [Range<String.Index>] {
         guard !text.isEmpty else { return [] }
 
         let fullRange = text.startIndex..<text.endIndex

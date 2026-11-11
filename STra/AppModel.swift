@@ -422,6 +422,7 @@ private struct OcrWordCandidate: Sendable {
 private enum OcrWordCandidateLoadResult: Sendable {
     case missingScreenRecordingPermission
     case captureFailed
+    case submitted(DualOCR.Submission<OcrWordCandidateLoadResult>)
     case noWord(captureRect: CGRect, wordBoxes: [CGRect])
     case word(OcrWordCandidate)
     case failed(message: String, captureRect: CGRect)
@@ -455,6 +456,8 @@ final class AppModel: ObservableObject {
     private let hotkeyManager = HotkeyManager()
     private let captureService = ScreenCaptureService()
     private let ocrService = OCRService()
+    private let localOCR = LocalOCREngine()
+    private var activeOCRValidationID: UUID?
     private let selectedTextService: SelectedTextService
     private let onlineDictionaryService = OnlineDictionaryService()
     let systemDictionaryService = SystemDictionaryService()
@@ -878,8 +881,61 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    private var shouldPrepareVisionEagerly: Bool {
+        !settings.dualOCREnabled || usesImageSentenceTranslation
+            || settings.ocrPreferredLanguages.contains { !LocalOCRLanguageCoverage.supports($0) }
+    }
+
     func prepareOCR() {
-        ocrService.startPreparation(preferredLanguages: settings.ocrPreferredLanguages)
+        if settings.dualOCREnabled { Task { await localOCR.prepare() } }
+        if shouldPrepareVisionEagerly {
+            ocrService.startPreparation(preferredLanguages: settings.ocrPreferredLanguages)
+        }
+    }
+
+    private func presentDualOCR<Value: Sendable>(
+        lookupID: UUID,
+        timing: OCRTiming,
+        text: @escaping @Sendable (Value) -> String?,
+        submission: DualOCR.Submission<Value>,
+        present: @escaping @MainActor (Value, UUID, OCRPresentationCommit?) async -> Void
+    ) async {
+        var provisional: (value: Value, commit: OCRPresentationCommit, task: Task<Void, Never>)?
+        activeOCRValidationID = lookupID
+        defer {
+            if activeOCRValidationID == lookupID { activeOCRValidationID = nil }
+            provisional?.commit.resolve(accept: false)
+            provisional?.task.cancel()
+        }
+
+        let final = await DualOCR.run(submission, timing: timing, text: text) { value in
+            guard activeLookupID == lookupID, !Task.isCancelled else { return }
+            let commit = OCRPresentationCommit()
+            let task = Task {
+                defer { commit.markPresented() }
+                await present(value, lookupID, commit)
+            }
+            provisional = (value, commit, task)
+            await commit.waitForPresentation()
+        }
+        guard let final, activeLookupID == lookupID, !Task.isCancelled else { return }
+        activeOCRValidationID = nil
+        guard let provisional else {
+            await present(final, lookupID, nil)
+            return
+        }
+
+        if text(final).map(OCRArbitration<Value>.normalized) == text(provisional.value).map(OCRArbitration<Value>.normalized) {
+            provisional.commit.resolve(accept: true)
+            await provisional.task.value
+        } else {
+            let revisionID = UUID()
+            activeLookupID = revisionID
+            provisional.commit.resolve(accept: false)
+            provisional.task.cancel()
+            translationBridge.cancelAllPendingRequests()
+            await present(final, revisionID, nil)
+        }
     }
 
     func performLookup(request: SinglePressLookupRequest) async {
@@ -887,12 +943,15 @@ final class AppModel: ObservableObject {
         guard !Task.isCancelled, activeLookupID == lookupID else { return }
         let performance = lookupPerformanceContext(for: lookupID)
         performance?.begin(.routeResolution)
+        let timing = settings.dualOCREnabled ? settings.ocrTiming : nil
+        let preferredLanguages = settings.ocrPreferredLanguages
         let selectedTextProbeRequest = request.selectedTextProbeRequest
         var ocrRouteConfirmed = false
+        var showsProvisional = false
         var ocrProgress: OverlayState?
         let showOCRProgress: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self, self.activeLookupID == lookupID, !Task.isCancelled,
-                  ocrRouteConfirmed, let ocrProgress else { return }
+                  ocrRouteConfirmed, !showsProvisional, let ocrProgress else { return }
             self.updateOverlay(state: ocrProgress, anchor: request.mouseLocation)
         }
         let decision = await SinglePressLookupCoordinator.resolve(
@@ -950,7 +1009,7 @@ final class AppModel: ObservableObject {
                       selectedTextProbeRequest?.hasCurrentScreenConfiguration != false else {
                     return OcrWordCandidateLoadResult.cancelled
                 }
-                return await self.loadOcrWordCandidate(request: candidateRequest) { isWaiting in
+                return await self.loadOcrWordCandidate(request: candidateRequest, timing: timing, preferredLanguages: preferredLanguages) { isWaiting in
                     ocrProgress = isWaiting ? .ocrPreparing(isRegion: false) : .ocrRecognizing
                     showOCRProgress()
                 }
@@ -1001,7 +1060,22 @@ final class AppModel: ObservableObject {
 
         case .ocr(let candidate):
             activeLookupMode = .word
-            await presentOcrWordCandidate(candidate, request: request)
+            if case .submitted(let submission) = candidate, let timing {
+                await presentDualOCR(
+                    lookupID: lookupID, timing: timing,
+                    text: { result in
+                        guard case .word(let candidate) = result else { return nil }
+                        return candidate.word.text
+                    },
+                    submission: submission,
+                    present: { result, revision, commit in
+                        showsProvisional = commit != nil
+                        await self.presentOcrWordCandidate(result, request: request, lookupID: revision, commit: commit)
+                    }
+                )
+            } else {
+                await presentOcrWordCandidate(candidate, request: request, lookupID: lookupID)
+            }
 
         case .cancelled:
             performance?.end(.routeResolution, outcome: .cancelled)
@@ -1010,7 +1084,9 @@ final class AppModel: ObservableObject {
 
     private func loadOcrWordCandidate(
         request: SinglePressLookupRequest,
-        onPreparationWait: (Bool) -> Void
+        timing: OCRTiming?,
+        preferredLanguages: [String],
+        onPreparationWait: @escaping (Bool) -> Void
     ) async -> OcrWordCandidateLoadResult {
         let lookupID = request.lookupID
         let mouseLocation = request.mouseLocation
@@ -1033,15 +1109,34 @@ final class AppModel: ObservableObject {
             debugOverlayWindowController.show(at: capture.region.rect)
         }
 
-        let normalizedPoint = normalizedCursorPoint(mouseLocation, in: capture.region.rect)
+        let rect = capture.region.rect
+        let image = capture.image
+        let point = normalizedCursorPoint(mouseLocation, in: rect)
+        let vision = { @MainActor in
+            await self.recognizeVisionWord(
+                image: image, rect: rect, lookupID: lookupID, point: point,
+                preferredLanguages: preferredLanguages, onPreparationWait: onPreparationWait
+            )
+        }
+        guard let timing else { return await vision() }
+        return .submitted(DualOCR.Submission(timing: timing, vision: vision) {
+            guard let match = await self.localOCR.recognizeWord(in: image, point: point) else { return nil }
+            return .word(OcrWordCandidate(word: match.word, captureRect: rect, wordBoxes: match.boxes))
+        })
+    }
+
+    private func recognizeVisionWord(
+        image: CGImage, rect: CGRect, lookupID: UUID, point: CGPoint,
+        preferredLanguages: [String], onPreparationWait: (Bool) -> Void
+    ) async -> OcrWordCandidateLoadResult {
+        let performance = lookupPerformanceContext(for: lookupID)
         do {
-            let preferredLanguages = settings.ocrPreferredLanguages
             try await ocrService.waitForPreparation(preferredLanguages: preferredLanguages) { onPreparationWait(true) }
             guard !Task.isCancelled, activeLookupID == lookupID else { return .cancelled }
             onPreparationWait(false)
             performance?.begin(.ocr)
             let words = try await ocrService.recognizeWords(
-                in: capture.image,
+                in: image,
                 preferredLanguages: preferredLanguages
             )
             guard !Task.isCancelled, activeLookupID == lookupID else {
@@ -1051,16 +1146,16 @@ final class AppModel: ObservableObject {
             performance?.end(.ocr, outcome: .succeeded)
 
             let wordBoxes = words.map(\.boundingBox)
-            guard let selected = selectWord(from: words, normalizedPoint: normalizedPoint) else {
+            guard let selected = selectWord(from: words, normalizedPoint: point) else {
                 return .noWord(
-                    captureRect: capture.region.rect,
+                    captureRect: rect,
                     wordBoxes: wordBoxes
                 )
             }
             return .word(
                 OcrWordCandidate(
                     word: selected,
-                    captureRect: capture.region.rect,
+                    captureRect: rect,
                     wordBoxes: wordBoxes
                 )
             )
@@ -1075,16 +1170,18 @@ final class AppModel: ObservableObject {
             performance?.end(.ocr, outcome: .failed)
             return .failed(
                 message: ocrFailureMessage(for: error),
-                captureRect: capture.region.rect
+                captureRect: rect
             )
         }
     }
 
     private func presentOcrWordCandidate(
         _ result: OcrWordCandidateLoadResult,
-        request: SinglePressLookupRequest
+        request: SinglePressLookupRequest,
+        lookupID: UUID,
+        commit: OCRPresentationCommit? = nil
     ) async {
-        guard !Task.isCancelled, activeLookupID == request.lookupID else { return }
+        guard !Task.isCancelled, activeLookupID == lookupID else { return }
 
         switch result {
         case .missingScreenRecordingPermission:
@@ -1120,7 +1217,9 @@ final class AppModel: ObservableObject {
             }
             await performResolvedOcrWordLookup(
                 recognizedWord: candidate.word,
-                request: request
+                request: request,
+                lookupID: lookupID,
+                commit: commit
             )
 
         case .failed(let message, let captureRect):
@@ -1129,7 +1228,7 @@ final class AppModel: ObservableObject {
             }
             updateOverlay(state: .error(message), anchor: request.mouseLocation)
 
-        case .cancelled:
+        case .submitted, .cancelled:
             return
         }
     }
@@ -1147,9 +1246,10 @@ final class AppModel: ObservableObject {
 
     private func performResolvedOcrWordLookup(
         recognizedWord: RecognizedWord,
-        request: SinglePressLookupRequest
+        request: SinglePressLookupRequest,
+        lookupID: UUID,
+        commit: OCRPresentationCommit?
     ) async {
-        let lookupID = request.lookupID
         let mouseLocation = request.mouseLocation
         let performance = lookupPerformanceContext(for: lookupID)
 
@@ -1179,22 +1279,25 @@ final class AppModel: ObservableObject {
             return
         }
 
-        if usesSentencePair && settings.playWordPronunciation {
-            let languageCode = sourceLanguage.languageCode?.identifier
-            speechService.speak(
-                word,
-                language: languageCode,
-                provider: settings.wordTTSProvider,
-                useAmericanAccent: settings.englishAccent.isAmerican,
-                performance: performance
-            )
-        }
+        let applySideEffects: @MainActor () -> Void = { [self] in
+            if usesSentencePair && settings.playWordPronunciation {
+                let languageCode = sourceLanguage.languageCode?.identifier
+                speechService.speak(
+                    word,
+                    language: languageCode,
+                    provider: settings.wordTTSProvider,
+                    useAmericanAccent: settings.englishAccent.isAmerican,
+                    performance: performance
+                )
+            }
 
-        if usesSentencePair && settings.copyWord {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(word, forType: .string)
+            if usesSentencePair && settings.copyWord {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(word, forType: .string)
+            }
         }
+        if commit == nil { applySideEffects() }
         guard !Task.isCancelled, activeLookupID == lookupID else { return }
 
         let initialContent = makeInitialOverlayContent(
@@ -1208,6 +1311,7 @@ final class AppModel: ObservableObject {
             sourceLanguageIdentifier: usesSentencePair ? languagePair.sourceIdentifier : detectedLanguage
         )
         updateOverlay(state: .result(initialContent), anchor: mouseLocation)
+        commit?.markPresented()
 
         let awaitResults: @MainActor () async -> Void = { [weak self, onlineDictionaryService, systemDictionaryService, translationBridge] in
             guard let self else { return }
@@ -1288,6 +1392,10 @@ final class AppModel: ObservableObject {
 
         await LearningLookupPersistenceCoordinator.run(
             recordLookup: { [learningService] in
+                if let commit {
+                    guard await commit.accepted(), self.activeLookupID == lookupID, !Task.isCancelled else { return }
+                    applySideEffects()
+                }
                 performance?.begin(.learningRecord)
                 await learningService.recordLookup(
                     word: word,
@@ -1469,6 +1577,8 @@ final class AppModel: ObservableObject {
     private func performManualParagraphRegionLookup(rect: CGRect, lookupID: UUID) async {
         guard !Task.isCancelled, activeLookupID == lookupID else { return }
         let anchor = overlayAnchor
+        let timing = settings.dualOCREnabled ? settings.ocrTiming : nil
+        let preferredLanguages = settings.ocrPreferredLanguages
 
         guard let capture = await captureService.capture(rect: rect) else {
             guard !Task.isCancelled, activeLookupID == lookupID else { return }
@@ -1507,36 +1617,79 @@ final class AppModel: ObservableObject {
             return
         }
 
-        do {
-            let preferredLanguages = settings.ocrPreferredLanguages
-            try await ocrService.waitForPreparation(preferredLanguages: preferredLanguages) {
-                updateOverlay(state: .ocrPreparing(isRegion: true), anchor: anchor)
+        let vision: @MainActor () async -> Result<[RecognizedTextLine], Error> = { [self] in
+            do {
+                try await ocrService.waitForPreparation(preferredLanguages: preferredLanguages) {
+                    guard activeLookupID == lookupID, !Task.isCancelled else { return }
+                    if case .paragraphResult = overlayState { return }
+                    updateOverlay(state: .ocrPreparing(isRegion: true), anchor: anchor)
+                }
+                try Task.checkCancellation()
+                if activeLookupID == lookupID, overlayState == .ocrPreparing(isRegion: true) {
+                    updateOverlay(state: .paragraphLoading, anchor: anchor)
+                }
+                return .success(try await ocrService.recognizeLines(in: capture.image, preferredLanguages: preferredLanguages))
+            } catch {
+                return .failure(error)
             }
-            guard !Task.isCancelled, activeLookupID == lookupID else { return }
-            if overlayState == .ocrPreparing(isRegion: true) {
-                updateOverlay(state: .paragraphLoading, anchor: anchor)
-            }
-            let lines = try await ocrService.recognizeLines(in: capture.image, preferredLanguages: preferredLanguages)
-            guard !Task.isCancelled, activeLookupID == lookupID else { return }
-
-            let text = OCRService.recognizedText(from: lines)
-            guard !text.isEmpty else {
-                let content = ParagraphOverlayContent(
-                    originalText: nil,
-                    translationState: .failed("No text detected in selected region"),
-                    isManualInputFallback: true
-                )
-                updateOverlay(state: .paragraphResult(content), anchor: anchor)
+        }
+        let present: @MainActor (Result<[RecognizedTextLine], Error>, UUID, OCRPresentationCommit?) async -> Void = { [self] result, revision, commit in
+            guard !Task.isCancelled, activeLookupID == revision else { return }
+            switch result {
+            case .success(let lines):
+                await renderOCRRegion(lines, rect: capture.region.rect, lookupID: revision, anchor: anchor, commit: commit)
+            case .failure(is CancellationError):
                 return
+            case .failure(let error):
+                let content = ParagraphOverlayContent(originalText: nil, translationState: .failed(ocrFailureMessage(for: error)))
+                updateOverlay(state: .paragraphResult(content), anchor: anchor)
             }
+        }
 
-            activeParagraphRect = capture.region.rect
-            overlayPreferredWidth = max(320, capture.region.rect.width)
+        if let timing {
+            await presentDualOCR(
+                lookupID: lookupID, timing: timing,
+                text: { result in
+                    guard case .success(let lines) = result else { return nil }
+                    let text = OCRService.recognizedText(from: lines)
+                    return text.isEmpty ? nil : text
+                },
+                submission: DualOCR.Submission(timing: timing, vision: vision) {
+                    guard let lines = await self.localOCR.recognizeRegion(in: capture.image) else { return nil }
+                    return .success(lines)
+                },
+                present: present
+            )
+        } else {
+            await present(await vision(), lookupID, nil)
+        }
+    }
 
-            let bodyFontSize = estimatedDisplayFontSize(from: lines, in: capture.region.rect)
-            let languagePair = resolveParagraphLanguagePair(for: text)
-            let sourceLanguage = languagePair.sourceLanguage
+    private func renderOCRRegion(
+        _ lines: [RecognizedTextLine], rect: CGRect, lookupID: UUID, anchor: CGPoint,
+        commit: OCRPresentationCommit?
+    ) async {
+        let text = OCRService.recognizedText(from: lines)
+        guard !text.isEmpty else {
+            let content = ParagraphOverlayContent(
+                originalText: nil,
+                translationState: .failed("No text detected in selected region"),
+                isManualInputFallback: true
+            )
+            updateOverlay(state: .paragraphResult(content), anchor: anchor)
+            return
+        }
 
+        activeParagraphRect = rect
+        overlayPreferredWidth = max(320, rect.width)
+
+        let bodyFontSize = estimatedDisplayFontSize(from: lines, in: rect)
+        let languagePair = resolveParagraphLanguagePair(for: text)
+        let sourceLanguage = languagePair.sourceLanguage
+
+        let finalize: @MainActor () async -> Void = { [self] in
+            if let commit, !(await commit.accepted()) { return }
+            guard !Task.isCancelled, activeLookupID == lookupID else { return }
             if settings.playSentencePronunciation {
                 let languageCode = sourceLanguage.languageCode?.identifier
                 speechService.speak(
@@ -1552,65 +1705,57 @@ final class AppModel: ObservableObject {
                 pasteboard.clearContents()
                 pasteboard.setString(text, forType: .string)
             }
-
-            let isNativeTranslationEnabled = SentenceTranslationServiceSelection.isNativeTranslationEnabled(
-                in: settings.sentenceTranslationSources
-            )
-            let enabledServices = SentenceTranslationServiceSelection.enabledThirdPartyServices(
-                in: settings.sentenceTranslationSources
-            )
-            let languageOptions = paragraphLanguageOptions(for: languagePair)
-
-            let initialContent = ParagraphOverlayContent(
-                originalText: text,
-                translationState: .loading,
-                showsNativeTranslation: isNativeTranslationEnabled,
-                serviceResults: enabledServices.map { source in
-                    makeServiceTranslationResult(for: source)
-                },
-                bodyFontSize: bodyFontSize,
-                languageOptions: languageOptions,
-                sourceLanguageIdentifier: languagePair.sourceIdentifier,
-                selectedTargetLanguageIdentifier: languagePair.targetIdentifier
-            )
-            updateOverlay(state: .paragraphResult(initialContent), anchor: anchor)
-
-            Task {
-                await performThirdPartySentenceTranslations(
-                    text: text,
-                    sourceLanguage: languagePair.sourceIdentifier,
-                    targetLanguage: languagePair.targetIdentifier,
-                    enabledServices: enabledServices,
-                    lookupID: lookupID,
-                    anchor: anchor
-                )
-            }
-
-            if isNativeTranslationEnabled {
-                let translationState = await loadSentenceTranslationState(
-                    text: text,
-                    languagePair: languagePair,
-                    sourceLanguage: sourceLanguage,
-                    targetLanguage: languagePair.targetLanguage,
-                    translationBridge: translationBridge
-                )
-
-                applyParagraphTranslationState(
-                    translationState,
-                    lookupID: lookupID,
-                    anchor: anchor
-                )
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled, activeLookupID == lookupID else { return }
-            let content = ParagraphOverlayContent(
-                originalText: nil,
-                translationState: .failed(ocrFailureMessage(for: error))
-            )
-            updateOverlay(state: .paragraphResult(content), anchor: anchor)
         }
+
+        let isNativeTranslationEnabled = SentenceTranslationServiceSelection.isNativeTranslationEnabled(
+            in: settings.sentenceTranslationSources
+        )
+        let enabledServices = SentenceTranslationServiceSelection.enabledThirdPartyServices(
+            in: settings.sentenceTranslationSources
+        )
+        let languageOptions = paragraphLanguageOptions(for: languagePair)
+
+        let initialContent = ParagraphOverlayContent(
+            originalText: text,
+            translationState: .loading,
+            showsNativeTranslation: isNativeTranslationEnabled,
+            serviceResults: enabledServices.map { source in
+                makeServiceTranslationResult(for: source)
+            },
+            bodyFontSize: bodyFontSize,
+            languageOptions: languageOptions,
+            sourceLanguageIdentifier: languagePair.sourceIdentifier,
+            selectedTargetLanguageIdentifier: languagePair.targetIdentifier
+        )
+        updateOverlay(state: .paragraphResult(initialContent), anchor: anchor)
+        commit?.markPresented()
+
+        async let finalEffects: Void = finalize()
+        async let thirdParty: Void = performThirdPartySentenceTranslations(
+            text: text,
+            sourceLanguage: languagePair.sourceIdentifier,
+            targetLanguage: languagePair.targetIdentifier,
+            enabledServices: enabledServices,
+            lookupID: lookupID,
+            anchor: anchor
+        )
+
+        if isNativeTranslationEnabled {
+            let translationState = await loadSentenceTranslationState(
+                text: text,
+                languagePair: languagePair,
+                sourceLanguage: sourceLanguage,
+                targetLanguage: languagePair.targetLanguage,
+                translationBridge: translationBridge
+            )
+
+            applyParagraphTranslationState(
+                translationState,
+                lookupID: lookupID,
+                anchor: anchor
+            )
+        }
+        _ = await (finalEffects, thirdParty)
     }
 
     private func makeInitialOverlayContent(
@@ -1750,6 +1895,9 @@ final class AppModel: ObservableObject {
     }
 
     func updateParagraphOriginalText(_ text: String) {
+        if let activeOCRValidationID, activeOCRValidationID == activeLookupID {
+            cancelActiveLookupWork()
+        }
         updateParagraphOverlayContentIgnoringLookup(anchor: overlayAnchor) { content in
             content.originalText = text
             content.isManualInputFallback = true
@@ -1790,6 +1938,9 @@ final class AppModel: ObservableObject {
         guard !originalText.isEmpty else { return }
 
         paragraphTranslationTask?.cancel()
+        if let activeOCRValidationID, activeOCRValidationID == activeLookupID {
+            cancelActiveLookupWork()
+        }
         let lookupID = UUID()
         activeLookupID = lookupID
         let anchor = overlayAnchor
@@ -2383,11 +2534,12 @@ final class AppModel: ObservableObject {
         }
         .store(in: &cancellables)
 
-        settings.$ocrPreferredLanguages
-            .removeDuplicates()
+        settings.$ocrPreferredLanguages.combineLatest(settings.$dualOCREnabled)
+            .removeDuplicates { $0 == $1 }
             .dropFirst()
             .sink { [weak self] _ in
                 self?.dismissOverlay()
+                Task { @MainActor in self?.prepareOCR() }
             }
             .store(in: &cancellables)
 
@@ -2522,7 +2674,10 @@ final class AppModel: ObservableObject {
         captureService.invalidateCache()
         restartHotkey()
         permissions.refreshStatus()
-        ocrService.resumePreparationAfterWake(preferredLanguages: settings.ocrPreferredLanguages)
+        ocrService.resumePreparationAfterWake(
+            preferredLanguages: settings.ocrPreferredLanguages, eagerly: shouldPrepareVisionEagerly
+        )
+        if settings.dualOCREnabled { Task { await localOCR.prepare() } }
     }
 
     private func handleScreenConfigurationChange() {

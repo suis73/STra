@@ -21,6 +21,7 @@
 		E1A222222222222222222222 /* OCRServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B222222222222222222222 /* OCRServiceTests.swift */; };
 		E1A333333333333333333333 /* ParagraphOverlayLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B333333333333333333333 /* ParagraphOverlayLayoutTests.swift */; };
 		E1A666666666666666666666 /* OCRRecognitionExecutorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B666666666666666666666 /* OCRRecognitionExecutorTests.swift */; };
+		E1A777777777777777777777 /* DualOCRTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B777777777777777777777 /* DualOCRTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -49,6 +50,7 @@
 		E1B222222222222222222222 /* OCRServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OCRServiceTests.swift; sourceTree = "<group>"; };
 		E1B333333333333333333333 /* ParagraphOverlayLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ParagraphOverlayLayoutTests.swift; sourceTree = "<group>"; };
 		E1B666666666666666666666 /* OCRRecognitionExecutorTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OCRRecognitionExecutorTests.swift; sourceTree = "<group>"; };
+		E1B777777777777777777777 /* DualOCRTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DualOCRTests.swift; sourceTree = "<group>"; };
 		E1D111111111111111111111 /* STra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; name = "STra.app"; path = "STra.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -115,6 +117,7 @@
 				E1B111111111111111111111 /* HotkeyManagerTests.swift */,
 				E1B222222222222222222222 /* OCRServiceTests.swift */,
 				E1B666666666666666666666 /* OCRRecognitionExecutorTests.swift */,
+				E1B777777777777777777777 /* DualOCRTests.swift */,
 				E1B333333333333333333333 /* ParagraphOverlayLayoutTests.swift */,
 			);
 			path = "STraTests";
@@ -261,6 +264,7 @@
 				E1A111111111111111111111 /* HotkeyManagerTests.swift in Sources */,
 				E1A222222222222222222222 /* OCRServiceTests.swift in Sources */,
 				E1A666666666666666666666 /* OCRRecognitionExecutorTests.swift in Sources */,
+				E1A777777777777777777777 /* DualOCRTests.swift in Sources */,
 				E1A333333333333333333333 /* ParagraphOverlayLayoutTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

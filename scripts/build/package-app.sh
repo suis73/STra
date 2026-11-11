@@ -33,6 +33,13 @@ if [ ! -d "$APP_PATH" ]; then
 fi
 
 echo "==> Built app found at $APP_PATH"
+if [ -n "${STRA_LOCAL_OCR_PAYLOAD:-}" ]; then
+    identity=-
+    if [ "${CODESIGN_ENABLED:-}" = "1" ]; then
+        identity=""
+    fi
+    "$SCRIPT_DIR/embed-local-ocr.sh" "$STRA_LOCAL_OCR_PAYLOAD" "$APP_PATH" "$identity"
+fi
 
 VERSION="${VERSION:-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")}"
 VERSION="${VERSION#v}"
