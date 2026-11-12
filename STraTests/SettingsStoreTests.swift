@@ -1314,6 +1314,35 @@ final class SystemDictionaryTests: XCTestCase {
     private let traditional = SystemDictionary(id: "traditional", name: "Traditional Chinese", sourceLanguages: ["zh-Hant"])
     private let french = SystemDictionary(id: "french", name: "French", sourceLanguages: ["fr"])
 
+    func testFormattedEntryKeepsHeadwordPronunciationAndSenseStructure() throws {
+        let markup = """
+        <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+        <html xmlns:d="urn:dictionary"><head><style>ignored</style></head><body><d:entry>
+        <span class="hw">sample</span><span class="syl_txt">duplicate</span>
+        <span class="prx">/ˈsæmpəl/</span>
+        <span class="gramb"><span class="ps">noun</span>
+        <span class="semb"><span class="sn">1</span><b>a specimen</b>
+        <span class="exg">an <a href="https://example.com/">example</a></span></span>
+        <span class="semb"><span class="sn">2</span>a portion</span></span>
+        </d:entry></body></html>
+        """
+        let entry = try XCTUnwrap(SystemDictionaryEntry.parse(markup))
+        XCTAssertEqual(entry.runs.map(\.text).joined(), "sample /ˈsæmpəl/\n\nnoun\n1 a specimen\nan example\n2 a portion")
+        XCTAssertTrue(entry.runs.contains { $0.style == .headword && $0.text == "sample" })
+        XCTAssertTrue(entry.runs.contains { $0.style == .pronunciation && $0.text.contains("sæmpəl") })
+        XCTAssertTrue(entry.runs.contains { $0.style == .emphasis && $0.text.contains("a specimen") })
+        XCTAssertTrue(entry.runs.contains { $0.style == .example && $0.text == "an example" })
+    }
+
+    func testMalformedOrExternalEntityMarkupIsRejected() {
+        XCTAssertNil(SystemDictionaryEntry.parse("<entry><span>partial</entry>"))
+        XCTAssertNil(SystemDictionaryEntry.parse("<entry> </entry>"))
+        XCTAssertNil(SystemDictionaryEntry.parse("""
+        <!DOCTYPE entry [<!ENTITY secret SYSTEM "file:///private/etc/passwd">]>
+        <entry>&secret;</entry>
+        """))
+    }
+
     func testRegionalAndChineseScriptsNormalizeForLookup() {
         XCTAssertEqual(SystemDictionary.sourceLanguageCode("en_US"), "en")
         XCTAssertEqual(SystemDictionary.sourceLanguageCode("zh_CN"), "zh-Hans")

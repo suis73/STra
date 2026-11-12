@@ -25,6 +25,7 @@ nonisolated struct SystemDictionary: Identifiable, Equatable, Sendable {
 nonisolated struct SystemDictionaryMatch: Equatable, Sendable {
     let dictionary: SystemDictionary
     let definition: String
+    var formattedEntries: [SystemDictionaryEntry] = []
 }
 
 actor SystemDictionaryService {
@@ -39,9 +40,16 @@ actor SystemDictionaryService {
 
         let range = CFRange(location: 0, length: word.utf16.count)
         let references = Dictionary(uniqueKeysWithValues: installed.map { ($0.dictionary.id, $0.reference) })
-        return Self.matches(in: installed.map(\.dictionary), selectedIDs: selectedIDs, language: language) { id in
+        let matches = Self.matches(in: installed.map(\.dictionary), selectedIDs: selectedIDs, language: language) { id in
             guard let dictionary = references[id] else { return nil }
             return DCSCopyTextDefinition(dictionary, word as CFString, range)?.takeRetainedValue() as String?
+        }
+        return matches.map { match in
+            var match = match
+            if !Task.isCancelled, let dictionary = references[match.dictionary.id] {
+                match.formattedEntries = NativeFunctions.shared?.formattedEntries(for: word, in: dictionary) ?? []
+            }
+            return match
         }
     }
 
@@ -76,10 +84,14 @@ private nonisolated struct NativeFunctions {
     private typealias CopyDictionaries = @convention(c) () -> Unmanaged<CFTypeRef>?
     private typealias GetURL = @convention(c) (DCSDictionary) -> Unmanaged<CFURL>?
     private typealias GetName = @convention(c) (DCSDictionary) -> Unmanaged<CFString>?
+    private typealias CopyRecords = @convention(c) (DCSDictionary, CFString, UnsafeRawPointer?, UnsafeRawPointer?) -> Unmanaged<CFArray>?
+    private typealias CopyRecordData = @convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?
 
     private let copyDictionaries: CopyDictionaries
     private let getURL: GetURL
     private let getName: GetName
+    private let copyRecords: CopyRecords?
+    private let copyRecordData: CopyRecordData?
 
     static let shared: Self? = {
         let path = "/System/Library/Frameworks/CoreServices.framework/Frameworks/DictionaryServices.framework/DictionaryServices"
@@ -94,9 +106,29 @@ private nonisolated struct NativeFunctions {
         return Self(
             copyDictionaries: unsafeBitCast(copyDictionaries, to: CopyDictionaries.self),
             getURL: unsafeBitCast(getURL, to: GetURL.self),
-            getName: unsafeBitCast(getName, to: GetName.self)
+            getName: unsafeBitCast(getName, to: GetName.self),
+            copyRecords: dlsym(handle, "DCSCopyRecordsForSearchString").map { unsafeBitCast($0, to: CopyRecords.self) },
+            copyRecordData: dlsym(handle, "DCSRecordCopyData").map { unsafeBitCast($0, to: CopyRecordData.self) }
         )
     }()
+
+    func formattedEntries(for word: String, in dictionary: DCSDictionary) -> [SystemDictionaryEntry] {
+        guard let copyRecords, let copyRecordData,
+              let records = copyRecords(dictionary, word as CFString, nil, nil)?.takeRetainedValue() else { return [] }
+        var entries: [SystemDictionaryEntry] = []
+        for index in 0..<CFArrayGetCount(records) {
+            guard !Task.isCancelled, let pointer = CFArrayGetValueAtIndex(records, index) else { return [] }
+            let record = Unmanaged<CFTypeRef>.fromOpaque(pointer).takeUnretainedValue()
+            guard let data = copyRecordData(record)?.takeRetainedValue(),
+                  CFGetTypeID(data) == CFStringGetTypeID(),
+                  let markup = data as? String,
+                  let entry = SystemDictionaryEntry.parse(markup) else { return [] }
+            if !entries.contains(entry) {
+                entries.append(entry)
+            }
+        }
+        return entries
+    }
 
     func installedDictionaries() -> [(dictionary: SystemDictionary, reference: DCSDictionary)]? {
         guard let collection = copyDictionaries()?.takeRetainedValue() else { return nil }

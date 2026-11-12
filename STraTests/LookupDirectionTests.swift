@@ -609,15 +609,18 @@ private actor LearningRecordGate {
 
 @MainActor
 final class OverlayDictionarySectionDisplayTests: XCTestCase {
-    func testSystemResultsExpandInPlaceWithDistinctIdentitiesAndOriginalText() {
+    func testSystemResultsExpandInPlaceWithFormattedAndPlainTextEntries() throws {
         var content = makeContent()
         let english = SystemDictionary(id: "english", name: "English", sourceLanguages: ["en"])
         let bilingual = SystemDictionary(id: "bilingual", name: "English–Chinese", sourceLanguages: ["en", "zh-Hans"])
+        let formatted = try XCTUnwrap(SystemDictionaryEntry.parse("<entry><span class=\"hw\">bird</span><p>definition</p></entry>"))
         content.replaceSystemDictionaryResults([
-            SystemDictionaryMatch(dictionary: english, definition: "a warm-blooded vertebrate"),
+            SystemDictionaryMatch(dictionary: english, definition: "a warm-blooded vertebrate", formattedEntries: [formatted]),
             SystemDictionaryMatch(dictionary: bilingual, definition: "鸟 niǎo"),
         ])
         XCTAssertEqual(content.dictionarySections.map(\.id), ["google", "system:english", "system:bilingual", "youdao"])
+        XCTAssertEqual(content.dictionarySections[1].systemDictionaryEntries, [formatted])
+        XCTAssertTrue(content.dictionarySections[2].systemDictionaryEntries.isEmpty)
         XCTAssertEqual(content.dictionaryEntries.compactMap { $0.definitions.first?.meaning }, ["a warm-blooded vertebrate", "鸟 niǎo"])
         XCTAssertTrue(content.dictionaryEntries.allSatisfy { $0.definitions.first?.translation == nil })
     }

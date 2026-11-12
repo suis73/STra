@@ -1129,7 +1129,26 @@ struct OverlayView: View {
                 showsSpinner: true
             )
         case .ready(let entry):
-            if section.systemDictionary != nil, let definition = entry.definitions.first?.meaning {
+            if !section.systemDictionaryEntries.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(section.systemDictionaryEntries.indices, id: \.self) { index in
+                        if index > 0 {
+                            Divider()
+                        }
+                        let formattedText = section.systemDictionaryEntries[index].attributedText()
+                        SelectableTextView(
+                            text: formattedText.string,
+                            font: .systemFont(ofSize: 13),
+                            textColor: .labelColor,
+                            preferredLineHeight: 18,
+                            attributedText: formattedText
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 12)
+            } else if section.systemDictionary != nil, let definition = entry.definitions.first?.meaning {
                 wordSelectableText(
                     definition,
                     font: .systemFont(ofSize: 13),
@@ -2064,6 +2083,7 @@ private struct SelectableTextView: NSViewRepresentable {
     let font: NSFont
     let textColor: NSColor
     let preferredLineHeight: CGFloat
+    var attributedText: NSAttributedString? = nil
 
     func makeNSView(context: Context) -> SelectableTextContainerView {
         let textView = SelectableTextContainerView(frame: .zero)
@@ -2071,7 +2091,8 @@ private struct SelectableTextView: NSViewRepresentable {
             text: text,
             font: font,
             textColor: textColor,
-            preferredLineHeight: preferredLineHeight
+            preferredLineHeight: preferredLineHeight,
+            attributedText: attributedText
         )
         return textView
     }
@@ -2081,7 +2102,8 @@ private struct SelectableTextView: NSViewRepresentable {
             text: text,
             font: font,
             textColor: textColor,
-            preferredLineHeight: preferredLineHeight
+            preferredLineHeight: preferredLineHeight,
+            attributedText: attributedText
         )
     }
 
@@ -2291,18 +2313,17 @@ private final class SelectableTextContainerView: NSView {
         text: String,
         font: NSFont,
         textColor: NSColor,
-        preferredLineHeight: CGFloat
+        preferredLineHeight: CGFloat,
+        attributedText: NSAttributedString?
     ) {
-        textView.font = font
-        textView.textColor = textColor
-        textView.textStorage?.setAttributedString(
-            makeAttributedString(
-                text: text,
-                font: font,
-                textColor: textColor,
-                preferredLineHeight: preferredLineHeight
-            )
+        let content = attributedText ?? ParagraphTextAttributedStringBuilder.build(
+            text: text,
+            font: font,
+            textColor: textColor,
+            preferredLineHeight: preferredLineHeight
         )
+        guard let storage = textView.textStorage, !storage.isEqual(to: content) else { return }
+        storage.setAttributedString(content)
         cachedMeasurement = nil
         invalidateIntrinsicContentSize()
         needsLayout = true
@@ -2397,19 +2418,6 @@ private final class SelectableTextContainerView: NSView {
         textView.textContainer?.lineBreakMode = .byWordWrapping
     }
 
-    private func makeAttributedString(
-        text: String,
-        font: NSFont,
-        textColor: NSColor,
-        preferredLineHeight: CGFloat
-    ) -> NSAttributedString {
-        ParagraphTextAttributedStringBuilder.build(
-            text: text,
-            font: font,
-            textColor: textColor,
-            preferredLineHeight: preferredLineHeight
-        )
-    }
 }
 
 private final class EditableParagraphTextContainerView: NSView {

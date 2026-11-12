@@ -70,7 +70,8 @@ struct OverlayContent: Equatable {
             return OverlayDictionarySection(
                 sourceType: .system,
                 state: .ready(entry),
-                systemDictionary: match.dictionary
+                systemDictionary: match.dictionary,
+                systemDictionaryEntries: match.formattedEntries
             )
         }
         dictionarySections.replaceSubrange(index...index, with: sections)
@@ -146,6 +147,7 @@ struct OverlayDictionarySection: Equatable, Identifiable {
     let sourceType: DictionarySource.SourceType
     var state: OverlayDictionarySectionState
     var systemDictionary: SystemDictionary? = nil
+    var systemDictionaryEntries: [SystemDictionaryEntry] = []
     var youdaoRoute: YoudaoDictionaryRoute? = nil
     var googleLookup: GoogleDictionaryLookup? = nil
     var googleDetectedSource: String? = nil
