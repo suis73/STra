@@ -216,8 +216,8 @@ struct GeneralSettingsView: View {
     var hidesScrollIndicator: Bool = false
 
     private var hasAnyTranslationCapability: Bool {
-        model.permissions.status.screenRecording
-            || (model.settings.selectedTextTranslationEnabled && model.permissions.status.accessibility)
+        model.permissions.status.accessibility
+            && (model.permissions.status.screenRecording || model.settings.selectedTextTranslationEnabled)
     }
 
     @available(macOS 15.0, *)
@@ -247,7 +247,6 @@ struct GeneralSettingsView: View {
     }
 
     private var allReady: Bool {
-        guard model.permissions.status.inputMonitoring else { return false }
         if #available(macOS 15.0, *) {
             return hasAnyTranslationCapability && targetLanguageReady
         }
@@ -275,17 +274,6 @@ struct GeneralSettingsView: View {
                         title: L("Accessibility"),
                         isGranted: model.permissions.status.accessibility,
                         action: { model.permissions.requestAndOpenAccessibility() }
-                    )
-
-                    Divider()
-                        .padding(.horizontal, 14)
-                        .opacity(0.5)
-
-                    GeneralPermissionRow(
-                        icon: "keyboard",
-                        title: L("Input Monitoring"),
-                        isGranted: model.permissions.status.inputMonitoring,
-                        action: { model.permissions.requestAndOpenInputMonitoring() }
                     )
                 }
                 .background(

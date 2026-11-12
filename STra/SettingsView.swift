@@ -112,16 +112,6 @@ Text(L("Word"))
                         Divider()
                             .opacity(0.5)
 
-                        PermissionRow(
-                            title: L("Input Monitoring"),
-                            isGranted: model.permissions.status.inputMonitoring,
-                            actionTitle: L("Open Settings"),
-                            action: { model.permissions.requestAndOpenInputMonitoring() }
-                        )
-
-                        Divider()
-                            .opacity(0.5)
-
                         HStack {
                             Spacer()
                             Button {

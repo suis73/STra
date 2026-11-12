@@ -9,7 +9,7 @@ STra is a macOS menu bar app for looking up on-screen words and translating sele
 - Use the separate region shortcut and drag to translate a screen region. Baidu image translation is available when configured.
 - Press Esc or click outside the result to close it. Configure shortcuts, languages, dictionaries and services in Settings.
 
-STra supports macOS 14 and later. Apple's native translation requires macOS 15 or later. Enable Screen Recording for OCR, Input Monitoring for global shortcuts and Accessibility for selected-text lookup.
+STra supports macOS 14 and later. Apple's native translation requires macOS 15 or later. Enable Screen Recording for OCR and Accessibility for global shortcuts and selected-text lookup.
 
 ## Build
 

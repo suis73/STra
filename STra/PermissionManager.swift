@@ -7,15 +7,13 @@ import ScreenCaptureKit
 struct PermissionStatus: Equatable {
     var screenRecording: Bool
     var accessibility: Bool
-    var inputMonitoring: Bool
 }
 
 @MainActor
 final class PermissionManager: ObservableObject {
     @Published private(set) var status: PermissionStatus = PermissionStatus(
         screenRecording: false,
-        accessibility: false,
-        inputMonitoring: false
+        accessibility: false
     )
 
     func refreshStatus() {
@@ -26,8 +24,7 @@ final class PermissionManager: ObservableObject {
         let screenRecordingAllowed = await screenRecordingStatus()
         let updated = PermissionStatus(
             screenRecording: screenRecordingAllowed,
-            accessibility: accessibilityStatus(),
-            inputMonitoring: CGPreflightListenEventAccess()
+            accessibility: accessibilityStatus()
         )
         if updated != status {
             status = updated
@@ -73,14 +70,6 @@ final class PermissionManager: ObservableObject {
 
     func openAccessibilitySettings() {
         openPrivacyPane(anchor: "Privacy_Accessibility")
-    }
-
-    func requestAndOpenInputMonitoring() {
-        if !CGPreflightListenEventAccess() {
-            _ = CGRequestListenEventAccess()
-        }
-        openPrivacyPane(anchor: "Privacy_ListenEvent")
-        refreshAfterDelay()
     }
 
     private func openPrivacyPane(anchor: String) {

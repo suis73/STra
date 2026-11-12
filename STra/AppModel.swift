@@ -2546,7 +2546,7 @@ final class AppModel: ObservableObject {
         permissions.$status
             .sink { [weak self] status in
                 guard let self else { return }
-                if status.screenRecording || status.inputMonitoring {
+                if status.accessibility {
                     self.restartHotkey()
                 }
             }
