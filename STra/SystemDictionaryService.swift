@@ -51,14 +51,24 @@ actor SystemDictionaryService {
         language: String?,
         definition: (String) -> String?
     ) -> [SystemDictionaryMatch] {
-        let language = language.flatMap(SystemDictionary.sourceLanguageCode)
-        return catalog.compactMap { dictionary in
-            guard !Task.isCancelled, selectedIDs.contains(dictionary.id),
-                  language.map(dictionary.supports) ?? true,
-                  let text = definition(dictionary.id)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !text.isEmpty else { return nil }
-            return SystemDictionaryMatch(dictionary: dictionary, definition: text)
+        let selected = catalog.filter { selectedIDs.contains($0.id) }
+
+        func lookup(_ dictionaries: [SystemDictionary]) -> [SystemDictionaryMatch] {
+            dictionaries.compactMap { dictionary in
+                guard !Task.isCancelled,
+                      let text = definition(dictionary.id)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !text.isEmpty else { return nil }
+                return SystemDictionaryMatch(dictionary: dictionary, definition: text)
+            }
         }
+
+        guard let language = language.flatMap(SystemDictionary.sourceLanguageCode) else {
+            return lookup(selected)
+        }
+
+        let preferred = lookup(selected.filter { $0.supports(language) })
+        guard preferred.isEmpty, !Task.isCancelled else { return preferred }
+        return lookup(selected.filter { !$0.supports(language) })
     }
 }
 

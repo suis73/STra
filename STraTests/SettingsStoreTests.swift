@@ -1348,9 +1348,36 @@ final class SystemDictionaryTests: XCTestCase {
             ) { _ in "definition" }
             XCTAssertEqual(matches.map(\.dictionary.id), [expected])
         }
-        XCTAssertTrue(SystemDictionaryService.matches(
-            in: [bilingual, traditional], selectedIDs: selected, language: "ja"
-        ) { _ in XCTFail("A language mismatch must not query the dictionary"); return nil }.isEmpty)
+    }
+
+    func testLanguageWithoutSelectedBooksFallsBackInCatalogOrder() {
+        var queries: [String] = []
+        let matches = SystemDictionaryService.matches(
+            in: [english, traditional, bilingual],
+            selectedIDs: [english.id, bilingual.id],
+            language: "pl"
+        ) { id in
+            queries.append(id)
+            return "definition"
+        }
+
+        XCTAssertEqual(queries, [english.id, bilingual.id])
+        XCTAssertEqual(matches.map(\.dictionary.id), queries)
+    }
+
+    func testEmptyPreferredResultsQueryOnlyRemainingSelectedBooks() {
+        let catalog = [english, traditional, french, bilingual]
+        let selected = Set([english.id, french.id, bilingual.id])
+        for fallbackDefinition in [nil, "definition"] as [String?] {
+            var queries: [String] = []
+            let matches = SystemDictionaryService.matches(in: catalog, selectedIDs: selected, language: "fr") { id in
+                queries.append(id)
+                return id == self.french.id ? " \n " : fallbackDefinition
+            }
+
+            XCTAssertEqual(queries, [french.id, english.id, bilingual.id])
+            XCTAssertEqual(matches.map(\.dictionary.id), fallbackDefinition == nil ? [] : [english.id, bilingual.id])
+        }
     }
 
     func testUnknownLanguageQueriesAllSelectedBooksAndHidesMissingDefinitions() {
@@ -1387,6 +1414,20 @@ final class SystemDictionaryTests: XCTestCase {
             withUnsafeCurrentTask { $0?.cancel() }
             return SystemDictionaryService.matches(in: [dictionary], selectedIDs: [dictionary.id], language: "en") { _ in
                 XCTFail("A cancelled request must not start a dictionary lookup")
+                return nil
+            }
+        }
+        let matches = await task.value
+        XCTAssertTrue(matches.isEmpty)
+    }
+
+    func testCancellationDuringPreferredLookupPreventsFallback() async {
+        let catalog = [english, french]
+        let selected = Set(catalog.map(\.id))
+        let task = Task {
+            SystemDictionaryService.matches(in: catalog, selectedIDs: selected, language: "fr") { id in
+                XCTAssertEqual(id, self.french.id)
+                withUnsafeCurrentTask { $0?.cancel() }
                 return nil
             }
         }
