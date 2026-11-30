@@ -363,7 +363,10 @@ final class OCRService {
             return scriptAwareTokenRanges(in: text, range: fullRange)
         }
 
-        let tokenizerDerivedRanges = tokenizerRanges.flatMap { scriptAwareTokenRanges(in: text, range: $0) }
+        let tokenizerDerivedRanges = tokenizerRanges.flatMap { range in
+            // Keep kanji and kana together only within an existing word boundary.
+            scriptAwareTokenRanges(in: text, range: range, joinsKanaWithHan: true)
+        }
         let scriptDerivedRanges = scriptAwareTokenRanges(in: text, range: fullRange)
         return mergedTokenRanges(
             preferredRanges: tokenizerDerivedRanges,
@@ -410,13 +413,14 @@ final class OCRService {
 
     nonisolated private enum TokenKind {
         case latin
-        case han
+        case hanOrKana
         case otherLetter
     }
 
     nonisolated private static func scriptAwareTokenRanges(
         in text: String,
-        range: Range<String.Index>
+        range: Range<String.Index>,
+        joinsKanaWithHan: Bool = false
     ) -> [Range<String.Index>] {
         var ranges: [Range<String.Index>] = []
         var tokenStart: String.Index?
@@ -428,15 +432,14 @@ final class OCRService {
             switch kind {
             case .latin:
                 ranges.append(contentsOf: refinedLatinTokenRanges(in: text[tokenRange]))
-            case .han, .otherLetter:
+            case .hanOrKana, .otherLetter:
                 ranges.append(tokenRange)
             }
         }
 
         var index = range.lowerBound
         while index < range.upperBound {
-            let character = text[index]
-            let kind = tokenKind(for: character)
+            let kind = tokenKind(for: text[index], joinsKanaWithHan: joinsKanaWithHan)
 
             if let kind {
                 if tokenStart == nil {
@@ -460,9 +463,9 @@ final class OCRService {
         return ranges
     }
 
-    nonisolated private static func tokenKind(for character: Character) -> TokenKind? {
+    nonisolated private static func tokenKind(for character: Character, joinsKanaWithHan: Bool) -> TokenKind? {
         if character.unicodeScalars.contains(where: { $0.properties.isIdeographic }) {
-            return .han
+            return .hanOrKana
         }
 
         if isTokenCharacter(character) {
@@ -470,6 +473,10 @@ final class OCRService {
         }
 
         if character.unicodeScalars.contains(where: { letterSet.contains($0) }) {
+            if joinsKanaWithHan,
+               String(character).range(of: #"[\p{scx=Hiragana}\p{scx=Katakana}]"#, options: .regularExpression) != nil {
+                return .hanOrKana
+            }
             return .otherLetter
         }
 

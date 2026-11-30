@@ -63,6 +63,11 @@ final class OCRServiceTests: XCTestCase {
         XCTAssertTrue(tokens.contains("test"))
     }
 
+    func testTokenTextsKeepsKanjiAndKanaTogetherWithinJapaneseWords() {
+        XCTAssertEqual(OCRService.tokenTexts(in: "食べる・書く"), ["食べる", "書く"])
+        XCTAssertEqual(OCRService.tokenTexts(in: "取り消す CancelAction"), ["取り消す", "Cancel", "Action"])
+    }
+
     func testTokenTextsSplitsHyphenatedEnglishKeys() {
         let tokens = OCRService.tokenTexts(in: "embedding-dimension:")
 
