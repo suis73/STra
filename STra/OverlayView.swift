@@ -540,13 +540,15 @@ struct OverlayView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                .fixedSize(horizontal: !isCompact, vertical: false)
                 .padding(.horizontal, isCompact ? 8 : 10)
                 .padding(.vertical, isCompact ? 3 : 5)
             }
             .buttonStyle(.plain)
             .layoutPriority(1)
+            .help(Text(verbatim: "\(sourceName) → \(targetName)"))
             .accessibilityLabel(Text(L("Toggle translation direction")))
+            .accessibilityValue(Text(verbatim: "\(sourceName) → \(targetName)"))
             .padding(isCompact ? 1 : 2)
             .background(
                 Capsule(style: .continuous)
@@ -791,16 +793,15 @@ struct OverlayView: View {
     ) -> some View {
         let showsLanguageSelector = languageSelectorContent != nil
 
-        ZStack(alignment: .center) {
-            paragraphHeaderDragArea()
-
+        HStack(spacing: 8) {
             if let languageSelectorContent {
                 paragraphLanguageSelectorCapsule(content: languageSelectorContent, isCompact: true)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Spacer(minLength: 0)
             }
 
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-
+            HStack(spacing: 4) {
                 if let pronunciationContent {
                     pronunciationControl(
                         kind: .sentence,
@@ -816,8 +817,10 @@ struct OverlayView: View {
 
                 paragraphOverlayControlButton()
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .frame(height: showsLanguageSelector ? 24 : 18)
+        .background { paragraphHeaderDragArea() }
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, showsLanguageSelector ? 4 : 6)
