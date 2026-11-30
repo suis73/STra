@@ -1257,9 +1257,7 @@ final class AppModel: ObservableObject {
         let word = recognizedWord.text
         let systemDictionaryIDs = settings.activeSystemDictionaryIDs
         let googleTarget = settings.activeGoogleDictionaryTarget
-        let usesOCRLanguage = !systemDictionaryIDs.isEmpty
-            || settings.isYoudaoDictionaryEnabled || googleTarget != nil || settings.isFreeDictionaryEnabled
-        let detectedLanguage = usesOCRLanguage ? OCRWordLanguage.detectLanguage(of: word, context: recognizedWord.context) : nil
+        let detectedLanguage = OCRWordLanguage.detectLanguage(of: word, context: recognizedWord.context)
         let googleLookup = googleTarget.flatMap { GoogleDictionaryLookup(detectedLanguage: detectedLanguage, target: $0) }
         let youdaoRoutes = settings.youdaoDictionaryRoutes(for: word, language: detectedLanguage)
         let includesFreeDictionary = settings.shouldLookupFreeDictionary(language: detectedLanguage)
@@ -1267,6 +1265,7 @@ final class AppModel: ObservableObject {
         let languagePair = resolveLookupLanguagePair(for: word)
         let sourceLanguage = languagePair.sourceLanguage
         let targetLanguage = languagePair.targetLanguage
+        let pronunciationLanguage = detectedLanguage ?? (usesSentencePair ? languagePair.sourceIdentifier : nil)
         let supportedDictionarySources = dictionarySources(
             includesSystem: !systemDictionaryIDs.isEmpty,
             includesYoudao: !youdaoRoutes.isEmpty,
@@ -1280,10 +1279,9 @@ final class AppModel: ObservableObject {
 
         let applySideEffects: @MainActor () -> Void = { [self] in
             if usesSentencePair && settings.playWordPronunciation {
-                let languageCode = sourceLanguage.languageCode?.identifier
                 speechService.speak(
                     word,
-                    language: languageCode,
+                    language: pronunciationLanguage.flatMap { Locale.Language(identifier: $0).languageCode?.identifier },
                     provider: settings.wordTTSProvider,
                     useAmericanAccent: settings.englishAccent.isAmerican,
                     performance: performance
@@ -1307,7 +1305,7 @@ final class AppModel: ObservableObject {
             primaryTranslationState: usesSentencePair
                 ? (languagePair.isSameLanguage ? .ready(word, isFallback: false) : .loading)
                 : .empty,
-            sourceLanguageIdentifier: usesSentencePair ? languagePair.sourceIdentifier : detectedLanguage
+            sourceLanguageIdentifier: pronunciationLanguage
         )
         updateOverlay(state: .result(initialContent), anchor: mouseLocation)
         commit?.markPresented()
