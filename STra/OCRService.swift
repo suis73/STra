@@ -38,7 +38,7 @@ final class OCRService {
     private var isPreparationSuspended = false
 
     init(
-        recognitionExecutor: OCRRecognitionExecutor = OCRRecognitionExecutor(),
+        recognitionExecutor: OCRRecognitionExecutor = OCRRecognitionExecutor(accurateCompletionTimeout: 20),
         preparationWait: Duration = .seconds(60),
         prepareVision: (@Sendable ([String]) async throws -> Void)? = nil
     ) {

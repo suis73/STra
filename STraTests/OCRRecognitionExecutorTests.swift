@@ -181,6 +181,52 @@ final class OCRRecognitionExecutorTests: XCTestCase {
         XCTAssertEqual(stub.maximumConcurrentAttempts, 2)
     }
 
+    func testAccurateRecognitionCanFinishAfterFastFallbackTimesOut() async throws {
+        let releaseAccurate = DispatchSemaphore(value: 0)
+        let releaseFast = DispatchSemaphore(value: 0)
+        defer { releaseAccurate.signal(); releaseFast.signal() }
+        let stub = OCRRecognizerStub { _, _, mode, cancellation in
+            if mode == .fast {
+                _ = releaseFast.wait(timeout: .now() + 3)
+                return []
+            }
+            _ = releaseAccurate.wait(timeout: .now() + 3)
+            try cancellation.checkCancellation()
+            return [VNRecognizedTextObservation(boundingBox: CGRect(x: 0, y: 0, width: 1, height: 1))]
+        }
+        let executor = stub.executor(accurateTimeout: 0.05, fastTimeout: 0.05, accurateCompletionTimeout: 1)
+        let result = try await executor.recognize(in: makeImage(), preferredLanguages: ["en-US"]) { mode in
+            XCTAssertEqual(mode, .fast)
+            releaseAccurate.signal()
+        }
+
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(stub.modes, [.accurate, .fast])
+    }
+
+    func testFastResultDoesNotWaitForExtendedAccurateDeadline() async throws {
+        let releaseAccurate = DispatchSemaphore(value: 0)
+        defer { releaseAccurate.signal() }
+        let accurateRequest = OCRCancellationSpyRequest()
+        let stub = OCRRecognizerStub { _, _, mode, cancellation in
+            if mode == .accurate {
+                try cancellation.register(accurateRequest)
+                defer { cancellation.unregister() }
+                _ = releaseAccurate.wait(timeout: .now() + 3)
+                return []
+            }
+            return [VNRecognizedTextObservation(boundingBox: CGRect(x: 0, y: 0, width: 1, height: 1))]
+        }
+        let executor = stub.executor(accurateTimeout: 0.05, accurateCompletionTimeout: 1)
+        let result = try await executor.recognize(in: makeImage(), preferredLanguages: ["en-US"]) { mode in
+            XCTFail("Unexpected OCR failure in \(mode)")
+        }
+
+        XCTAssertEqual(result.count, 1)
+        XCTAssertEqual(stub.modes, [.accurate, .fast])
+        XCTAssertTrue(accurateRequest.wasCancelled)
+    }
+
     func testStalledAccurateLaneCannotAccumulateWorkers() async throws {
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
@@ -669,10 +715,15 @@ nonisolated private final class OCRRecognizerStub: @unchecked Sendable {
     var languages: [[String]] { lock.withLock { attempts.map(\.0) } }
     var maximumConcurrentAttempts: Int { lock.withLock { maximumActive } }
 
-    func executor(accurateTimeout: TimeInterval = 1, fastTimeout: TimeInterval = 2) -> OCRRecognitionExecutor {
+    func executor(
+        accurateTimeout: TimeInterval = 1,
+        fastTimeout: TimeInterval = 2,
+        accurateCompletionTimeout: TimeInterval? = nil
+    ) -> OCRRecognitionExecutor {
         OCRRecognitionExecutor(
             accurateTimeout: accurateTimeout,
             fastTimeout: fastTimeout,
+            accurateCompletionTimeout: accurateCompletionTimeout,
             supportedLanguages: { mode in
                 let fast = ["en-US", "fr-FR", "de-DE"]
                 return mode == .fast ? fast : fast + ["zh-Hans", "zh-Hant", "ja-JP", "ko-KR"]

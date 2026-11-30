@@ -196,10 +196,12 @@ nonisolated final class OCRRecognitionExecutor: @unchecked Sendable {
     private let supportedLanguages: @Sendable (OCRRecognitionMode) throws -> [String]
     private let accurateTimeout: TimeInterval
     private let fastTimeout: TimeInterval
+    private let accurateCompletionTimeout: TimeInterval?
 
     init(
         accurateTimeout: TimeInterval = 1,
         fastTimeout: TimeInterval = 2,
+        accurateCompletionTimeout: TimeInterval? = nil,
         supportedLanguages: @escaping @Sendable (OCRRecognitionMode) throws -> [String] = {
             try OCRRecognitionExecutor.supportedLanguages(for: $0)
         },
@@ -211,6 +213,7 @@ nonisolated final class OCRRecognitionExecutor: @unchecked Sendable {
     ) {
         self.accurateTimeout = accurateTimeout
         self.fastTimeout = fastTimeout
+        self.accurateCompletionTimeout = accurateCompletionTimeout
         self.supportedLanguages = supportedLanguages
         self.recognizer = recognizer
     }
@@ -245,44 +248,77 @@ nonisolated final class OCRRecognitionExecutor: @unchecked Sendable {
         onEngineFailure: EngineFailureHandler? = nil
     ) async throws -> [VNRecognizedTextObservation] {
         try Task.checkCancellation()
-        let cancellation = OCRRequestCancellation()
-        return try await withTaskCancellationHandler {
-            let observations = try await recognizeWithRecovery(
-                image: image, preferredLanguages: preferredLanguages,
-                cancellation: cancellation, onEngineFailure: onEngineFailure
-            )
-            try Task.checkCancellation()
-            try cancellation.checkCancellation()
-            return observations
-        } onCancel: {
-            cancellation.cancel()
+        @Sendable func run(_ mode: OCRRecognitionMode, timeout: TimeInterval) async -> RecognitionResult {
+            let cancellation = OCRRequestCancellation()
+            do {
+                let observations = try await withTaskCancellationHandler {
+                    try await self.attempt(
+                        image, preferredLanguages: preferredLanguages, mode: mode,
+                        cancellation: cancellation, onEngineFailure: onEngineFailure, timeout: timeout
+                    )
+                } onCancel: {
+                    cancellation.cancel()
+                }
+                return .success(observations)
+            } catch {
+                return .failure(error)
+            }
+        }
+
+        return try await withThrowingTaskGroup(of: RecognitionEvent.self) { group in
+            defer { group.cancelAll() }
+            group.addTask {
+                await .accurate(run(.accurate, timeout: self.accurateCompletionTimeout ?? self.accurateTimeout))
+            }
+            if accurateCompletionTimeout != nil {
+                // Real screenshots can load additional Vision models after startup preparation.
+                group.addTask {
+                    try await Task.sleep(for: .seconds(self.accurateTimeout))
+                    return .fallbackDeadline
+                }
+            }
+            var accurateError: Error?
+            var fastResult: RecognitionResult?
+            var startedFast = false
+            while let event = try await group.next() {
+                try Task.checkCancellation()
+                switch event {
+                case .accurate(.success(let observations)):
+                    return observations
+                case .accurate(.failure(let error)):
+                    guard Self.isEngineFailure(error) else { throw error }
+                    accurateError = error
+                case .fast(let result):
+                    if case .success(let observations) = result, !observations.isEmpty {
+                        return observations
+                    }
+                    fastResult = result
+                case .fallbackDeadline:
+                    break
+                }
+
+                if !startedFast {
+                    startedFast = true
+                    group.addTask { await .fast(run(.fast, timeout: self.fastTimeout)) }
+                }
+                if let accurateError, let fastResult {
+                    if case .failure(let error) = fastResult,
+                       (error as? OCRExecutionError) == .unsupportedFastLanguage {
+                        throw accurateError
+                    }
+                    return try fastResult.get()
+                }
+            }
+            throw CancellationError()
         }
     }
 
-    private func recognizeWithRecovery(
-        image: CGImage,
-        preferredLanguages: [String],
-        cancellation: OCRRequestCancellation,
-        onEngineFailure: EngineFailureHandler?
-    ) async throws -> [VNRecognizedTextObservation] {
-        do {
-            return try await attempt(
-                image, preferredLanguages: preferredLanguages, mode: .accurate,
-                cancellation: cancellation, onEngineFailure: onEngineFailure
-            )
-        } catch {
-            try cancellation.checkCancellation()
-            guard Self.isEngineFailure(error) else { throw error }
-            let accurateError = error
-            do {
-                return try await attempt(
-                    image, preferredLanguages: preferredLanguages, mode: .fast,
-                    cancellation: cancellation, onEngineFailure: onEngineFailure
-                )
-            } catch OCRExecutionError.unsupportedFastLanguage {
-                throw accurateError
-            }
-        }
+    private typealias RecognitionResult = Result<[VNRecognizedTextObservation], Error>
+
+    private enum RecognitionEvent: Sendable {
+        case accurate(RecognitionResult)
+        case fast(RecognitionResult)
+        case fallbackDeadline
     }
 
     private func attempt(
@@ -290,7 +326,8 @@ nonisolated final class OCRRecognitionExecutor: @unchecked Sendable {
         preferredLanguages: [String],
         mode: OCRRecognitionMode,
         cancellation: OCRRequestCancellation,
-        onEngineFailure: EngineFailureHandler?
+        onEngineFailure: EngineFailureHandler?,
+        timeout: TimeInterval
     ) async throws -> [VNRecognizedTextObservation] {
         try cancellation.checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
@@ -298,7 +335,7 @@ nonisolated final class OCRRecognitionExecutor: @unchecked Sendable {
         do {
             let observations = try await lane.run(
                 mode: mode,
-                timeout: mode == .accurate ? accurateTimeout : fastTimeout,
+                timeout: timeout,
                 parent: cancellation
             ) { attemptCancellation in
                 try self.recognizeWithPreferences(
