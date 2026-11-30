@@ -1052,12 +1052,9 @@ final class AppModel: ObservableObject {
 
         switch decision {
         case .selectedText(let snapshot):
-            activeSelectedTextProbeRequest = nil
-            activeLookupMode = .selectedTextSentence
-            await performSelectedTextSentenceLookup(
+            await performSelectedTextLookup(
                 snapshot: snapshot,
-                lookupID: lookupID,
-                mouseLocation: request.mouseLocation
+                request: request
             )
 
         case .ocr(let candidate):
@@ -1494,6 +1491,48 @@ final class AppModel: ObservableObject {
             shouldTryClipboardFallback: selectionSnapshot == nil
                 || ClipboardFallbackPolicy.shouldTryAfterAccessibilityRejection(selectionRejectionReason)
         )
+    }
+
+    private func performSelectedTextLookup(snapshot: SelectedTextSnapshot, request: SinglePressLookupRequest) async {
+        let term = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let selectedIDs = settings.activeSystemDictionaryIDs
+        let language = selectedIDs.isEmpty ? nil : OCRWordLanguage.detectLanguage(of: term, context: nil)
+        let matches = await systemDictionaryService.lookup(
+            term, language: language, selectedIDs: selectedIDs, requiresWholeTerm: true
+        )
+        guard !Task.isCancelled, activeLookupID == request.lookupID,
+              request.selectedTextProbeRequest?.hasCurrentScreenConfiguration != false else { return }
+
+        activeSelectedTextProbeRequest = nil
+        guard !matches.isEmpty else {
+            activeLookupMode = .selectedTextSentence
+            await performSelectedTextSentenceLookup(
+                snapshot: snapshot, lookupID: request.lookupID, mouseLocation: request.mouseLocation
+            )
+            return
+        }
+
+        activeLookupMode = .word
+        activeParagraphRect = nil
+        overlayPreferredWidth = nil
+        paragraphHighlightWindowController.hide()
+        let pronunciationLanguage = language.flatMap { code in
+            matches.contains { $0.dictionary.supports(code) } ? code : nil
+        }
+        var content = OverlayContent(
+            word: term,
+            phonetic: nil,
+            primaryTranslationState: .empty,
+            usesCompactPrimaryTranslationStyle: true,
+            dictionarySections: [.init(sourceType: .system, state: .loading)],
+            sourceLanguageIdentifier: pronunciationLanguage
+        )
+        content.replaceSystemDictionaryResults(matches)
+        lookupPerformanceContext(for: request.lookupID)?.mark(.dictionaryFirstReady)
+        updateOverlay(state: .result(content), anchor: request.mouseLocation)
+        if settings.playWordPronunciation {
+            playOverlayPronunciation(kind: .word)
+        }
     }
 
     private func performSelectedTextSentenceLookup(

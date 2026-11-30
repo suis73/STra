@@ -1314,6 +1314,49 @@ final class SystemDictionaryTests: XCTestCase {
     private let traditional = SystemDictionary(id: "traditional", name: "Traditional Chinese", sourceLanguages: ["zh-Hant"])
     private let french = SystemDictionary(id: "french", name: "French", sourceLanguages: ["fr"])
 
+    func testWholeTermLookupInInstalledOxfordDictionaries() async throws {
+        let service = SystemDictionaryService()
+        let bilingualID = "com.apple.dictionary.zh_CN-en.OCD"
+        let selectedIDs: Set<String> = ["com.apple.dictionary.NOAD", bilingualID]
+        let installed = await service.catalog() ?? []
+        guard selectedIDs.isSubset(of: Set(installed.map(\.id))) else {
+            throw XCTSkip("The test requires the New Oxford American and Oxford Chinese dictionaries")
+        }
+
+        for term in ["proceedings", "look up"] {
+            let matches = await service.lookup(term, language: "en", selectedIDs: selectedIDs, requiresWholeTerm: true)
+            XCTAssertEqual(Set(matches.map(\.dictionary.id)), selectedIDs, term)
+            XCTAssertTrue(matches.allSatisfy { !$0.formattedEntries.isEmpty }, term)
+        }
+
+        let chineseMatches = await service.lookup("进行", language: "en", selectedIDs: selectedIDs, requiresWholeTerm: true)
+        XCTAssertEqual(chineseMatches.map(\.dictionary.id), [bilingualID])
+        let fallbackMatches = await service.lookup("proceedings", language: "ru", selectedIDs: selectedIDs, requiresWholeTerm: true)
+        XCTAssertEqual(Set(fallbackMatches.map(\.dictionary.id)), selectedIDs)
+
+        for term in ["invalidation proceedings", "The apple is fresh.", "apple in the basket", "apple."] {
+            let matches = await service.lookup(term, language: "en", selectedIDs: selectedIDs, requiresWholeTerm: true)
+            XCTAssertTrue(matches.isEmpty, term)
+        }
+    }
+
+    func testWholeTermLookupSkipsUnselectedUnavailableAndCancelledDictionaries() async {
+        let service = SystemDictionaryService()
+        let unselected = await service.lookup("apple", language: "en", selectedIDs: [], requiresWholeTerm: true)
+        XCTAssertTrue(unselected.isEmpty)
+        let unavailable = await service.lookup("apple", language: "en", selectedIDs: ["missing"], requiresWholeTerm: true)
+        XCTAssertTrue(unavailable.isEmpty)
+
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await service.lookup(
+                "apple", language: "en", selectedIDs: ["com.apple.dictionary.NOAD"], requiresWholeTerm: true
+            )
+        }
+        let cancelled = await task.value
+        XCTAssertTrue(cancelled.isEmpty)
+    }
+
     func testFormattedEntryKeepsHeadwordPronunciationAndSenseStructure() throws {
         let markup = """
         <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">

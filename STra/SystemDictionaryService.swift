@@ -34,15 +34,25 @@ actor SystemDictionaryService {
         NativeFunctions.shared?.installedDictionaries()?.map(\.dictionary)
     }
 
-    func lookup(_ word: String, language: String?, selectedIDs: Set<String>) -> [SystemDictionaryMatch] {
-        guard !selectedIDs.isEmpty, !Task.isCancelled,
+    func lookup(
+        _ word: String,
+        language: String?,
+        selectedIDs: Set<String>,
+        requiresWholeTerm: Bool = false
+    ) -> [SystemDictionaryMatch] {
+        guard !word.isEmpty, !selectedIDs.isEmpty, !Task.isCancelled,
               let installed = NativeFunctions.shared?.installedDictionaries() else { return [] }
 
+        let query = word as CFString
         let range = CFRange(location: 0, length: word.utf16.count)
         let references = Dictionary(uniqueKeysWithValues: installed.map { ($0.dictionary.id, $0.reference) })
         let matches = Self.matches(in: installed.map(\.dictionary), selectedIDs: selectedIDs, language: language) { id in
             guard let dictionary = references[id] else { return nil }
-            return DCSCopyTextDefinition(dictionary, word as CFString, range)?.takeRetainedValue() as String?
+            if requiresWholeTerm {
+                let termRange = DCSGetTermRangeInString(dictionary, query, 0)
+                guard termRange.location == range.location, termRange.length == range.length else { return nil }
+            }
+            return DCSCopyTextDefinition(dictionary, query, range)?.takeRetainedValue() as String?
         }
         return matches.map { match in
             var match = match

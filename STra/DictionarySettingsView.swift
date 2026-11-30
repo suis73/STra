@@ -1015,7 +1015,7 @@ private struct SystemDictionarySelection: View {
                 if dictionaries.isEmpty {
                     status("No installed system dictionaries with language information.")
                 } else {
-                    status("Select the system dictionaries to use for OCR word lookup.")
+                    status("Select the system dictionaries to search for selected text and OCR words.")
                     ForEach(dictionaries) { dictionary in
                         Toggle(isOn: selection(for: dictionary.id)) {
                             VStack(alignment: .leading, spacing: 2) {
