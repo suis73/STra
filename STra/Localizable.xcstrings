@@ -20,6 +20,41 @@
     "%lld%%" : {
 
     },
+    "Developer Debugging" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Developer Debugging"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開発者向けデバッグ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 디버깅"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开发调试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發除錯"
+          }
+        }
+      }
+    },
     "No installed system dictionaries with language information." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -86,6 +121,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "勾選要用於所選文字和 OCR 取詞的系統辭典。"
+          }
+        }
+      }
+    },
+    "Show OCR Area and Text Boxes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show OCR Area and Text Boxes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR領域と文字枠を表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR 영역 및 텍스트 상자 표시"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示 OCR 区域和文字框"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示 OCR 區域與文字框"
           }
         }
       }
@@ -1718,41 +1788,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要凭据"
-          }
-        }
-      }
-    },
-    "Debug OCR Region" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Debug OCR Region"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OCR領域をデバッグ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OCR 영역 디버그"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "调试 OCR 区域"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "調試 OCR 區域"
           }
         }
       }
@@ -7105,41 +7140,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "快捷鍵"
-          }
-        }
-      }
-    },
-    "Show capture area when shortcut is pressed" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show capture area when shortcut is pressed"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ショートカット押下時にキャプチャ領域を表示"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "단축키 누를 때 캡처 영역 표시"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按下快捷键时显示捕获区域"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按下快捷鍵時顯示擷取區域"
           }
         }
       }

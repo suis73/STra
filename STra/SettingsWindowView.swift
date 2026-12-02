@@ -461,15 +461,6 @@ struct GeneralSettingsView: View {
                     SentenceTranslationPresentationModePickerRow(
                         mode: $model.settings.sentenceTranslationPresentationMode
                     )
-                    Divider()
-                        .padding(.horizontal, 14)
-                        .opacity(0.5)
-
-                    ToggleRow(
-                        title: L("Debug OCR Region"),
-                        subtitle: L("Show capture area when shortcut is pressed"),
-                        isOn: $model.settings.debugShowOcrRegion
-                    )
                 }
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)

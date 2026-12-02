@@ -95,6 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private weak var copyWordMenuItem: NSMenuItem?
     private weak var copySentenceMenuItem: NSMenuItem?
     private weak var providerInfoMenuItem: NSMenuItem?
+    private weak var developerMenuItem: NSMenuItem?
+    private weak var ocrDebugMenuItem: NSMenuItem?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         guard !isRunningTests else { return }
@@ -364,6 +366,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         aboutItem.target = self
         menu.addItem(aboutItem)
 
+        let debugItem = NSMenuItem(
+            title: L("Show OCR Area and Text Boxes"),
+            action: #selector(toggleOCRDebug),
+            keyEquivalent: ""
+        )
+        debugItem.target = self
+        let developerSubmenu = NSMenu()
+        developerSubmenu.addItem(debugItem)
+        let developerItem = NSMenuItem(title: L("Developer Debugging"), action: nil, keyEquivalent: "")
+        developerItem.submenu = developerSubmenu
+        developerItem.isHidden = true
+        menu.addItem(developerItem)
+        developerMenuItem = developerItem
+        ocrDebugMenuItem = debugItem
+
         // Quit
         let quitItem = NSMenuItem(
             title: L("Quit"),
@@ -402,6 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Update copy submenu item states
         copyWordMenuItem?.state = model.settings.copyWord ? .on : .off
         copySentenceMenuItem?.state = model.settings.copySentence ? .on : .off
+        ocrDebugMenuItem?.state = model.settings.debugShowOcrRegion ? .on : .off
 
         // Update provider info item to show both Word and Sentence providers
         let wordProvider = model.settings.wordTTSProvider
@@ -431,7 +449,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: - NSMenuDelegate
 
-    @MainActor func menuWillOpen(_ menu: NSMenu) {
+    @MainActor func menuNeedsUpdate(_ menu: NSMenu) {
+        // AppKit permits item changes here, before tracking; menuWillOpen must not mutate them.
+        developerMenuItem?.isHidden = !NSEvent.modifierFlags.contains(.option)
         // Update menu item states before showing
         updateDynamicMenuItems()
     }
@@ -454,6 +474,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @MainActor @objc private func toggleCopySentence() {
         model.settings.copySentence.toggle()
+    }
+
+    @MainActor @objc private func toggleOCRDebug(_ sender: NSMenuItem) {
+        model.settings.debugShowOcrRegion.toggle()
+        sender.state = model.settings.debugShowOcrRegion ? .on : .off
     }
 
     @objc private func quitApp() {
