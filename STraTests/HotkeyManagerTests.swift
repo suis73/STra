@@ -7,9 +7,62 @@ import XCTest
 final class HotkeyManagerTests: XCTestCase {
     private let chord: NSEvent.ModifierFlags = [.control, .shift, .command]
 
+    func testSystemHotkeysTriggerOnceOnReleaseAndKeepActionsIndependent() {
+        let manager = HotkeyManager()
+        manager.start(lookup: .key(code: 2, modifiers: 0), region: .key(code: 3, modifiers: 0), monitorEvents: false)
+        defer { manager.stop() }
+        var actions: [HotkeyAction] = []
+        manager.onLookup = { _ in actions.append(.lookup) }
+        manager.onRegion = { actions.append(.region) }
+        manager.handleSystemHotkey(.lookup, isPressed: true)
+        manager.handleSystemHotkey(.lookup, isPressed: true)
+        XCTAssertTrue(actions.isEmpty)
+        manager.handleSystemHotkey(.lookup, isPressed: false)
+        manager.handleSystemHotkey(.lookup, isPressed: false)
+        manager.handleSystemHotkey(.region, isPressed: true)
+        manager.handleSystemHotkey(.region, isPressed: false)
+        XCTAssertEqual(actions, [.lookup, .region])
+    }
+
+    func testRecordingAndStopDiscardPendingSystemHotkeyReleases() {
+        let manager = HotkeyManager()
+        manager.start(lookup: .key(code: 2, modifiers: 0), region: nil, monitorEvents: false)
+        defer { manager.stop() }
+        var taps = 0
+        manager.onLookup = { _ in taps += 1 }
+        manager.handleSystemHotkey(.lookup, isPressed: true)
+        manager.isRecording = true
+        manager.handleSystemHotkey(.lookup, isPressed: false)
+        manager.isRecording = false
+        manager.handleSystemHotkey(.lookup, isPressed: false)
+        XCTAssertEqual(taps, 0)
+        manager.handleSystemHotkey(.lookup, isPressed: true)
+        manager.handleSystemHotkey(.lookup, isPressed: false)
+        XCTAssertEqual(taps, 1)
+        manager.handleSystemHotkey(.lookup, isPressed: true)
+        manager.stop()
+        manager.handleSystemHotkey(.lookup, isPressed: false)
+        XCTAssertEqual(taps, 1)
+    }
+
+    func testModifierUsedBySystemHotkeyDoesNotAlsoTriggerModifierLookup() throws {
+        let manager = HotkeyManager()
+        manager.start(lookup: .modifier(.rightOption), region: .key(code: 3, modifiers: NSEvent.ModifierFlags.option.rawValue), monitorEvents: false)
+        defer { manager.stop() }
+        var actions: [HotkeyAction] = []
+        manager.onLookup = { _ in actions.append(.lookup) }
+        manager.onRegion = { actions.append(.region) }
+        let flags = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICERALTKEYMASK)).union(.option)
+        manager.handle(try event(.flagsChanged, code: 61, flags: flags, at: 1))
+        manager.handleSystemHotkey(.region, isPressed: true)
+        manager.handleSystemHotkey(.region, isPressed: false)
+        manager.handle(try event(.flagsChanged, code: 61, at: 1.1))
+        XCTAssertEqual(actions, [.region])
+    }
+
     func testShortcutTriggersOnceOnReleaseEvenWithRepeatingKeyDowns() throws {
         let manager = HotkeyManager()
-        manager.start(lookup: .key(code: 17, modifiers: chord.rawValue), region: nil)
+        manager.start(lookup: .key(code: 17, modifiers: chord.rawValue), region: nil, monitorEvents: false)
         defer { manager.stop() }
         var taps = 0
         manager.onLookup = { _ in taps += 1 }
@@ -25,7 +78,7 @@ final class HotkeyManagerTests: XCTestCase {
 
     func testWrongModifiersDoNotTriggerShortcut() throws {
         let manager = HotkeyManager()
-        manager.start(lookup: .key(code: 17, modifiers: chord.rawValue), region: nil)
+        manager.start(lookup: .key(code: 17, modifiers: chord.rawValue), region: nil, monitorEvents: false)
         defer { manager.stop() }
         var taps = 0
         manager.onLookup = { _ in taps += 1 }
@@ -41,7 +94,8 @@ final class HotkeyManagerTests: XCTestCase {
         let manager = HotkeyManager()
         manager.start(
             lookup: .key(code: 17, modifiers: chord.rawValue),
-            region: .key(code: 17, modifiers: NSEvent.ModifierFlags.option.rawValue)
+            region: .key(code: 17, modifiers: NSEvent.ModifierFlags.option.rawValue),
+            monitorEvents: false
         )
         defer { manager.stop() }
         var actions: [HotkeyAction] = []
@@ -64,7 +118,7 @@ final class HotkeyManagerTests: XCTestCase {
     func testDuplicateBindingDoesNotStartRegionSelection() throws {
         let manager = HotkeyManager()
         let shortcut = HotkeyBinding.key(code: 17, modifiers: 0)
-        manager.start(lookup: shortcut, region: shortcut)
+        manager.start(lookup: shortcut, region: shortcut, monitorEvents: false)
         defer { manager.stop() }
         var actions: [HotkeyAction] = []
         manager.onLookup = { _ in actions.append(.lookup) }
@@ -77,7 +131,7 @@ final class HotkeyManagerTests: XCTestCase {
 
     func testModifierUsedInAnotherShortcutDoesNotTranslate() throws {
         let manager = HotkeyManager()
-        manager.start(lookup: .modifier(.rightOption), region: nil)
+        manager.start(lookup: .modifier(.rightOption), region: nil, monitorEvents: false)
         defer { manager.stop() }
         var taps = 0
         manager.onLookup = { _ in taps += 1 }
@@ -96,7 +150,7 @@ final class HotkeyManagerTests: XCTestCase {
 
     func testRightModifierReleaseWhileLeftModifierIsHeld() throws {
         let manager = HotkeyManager()
-        manager.start(lookup: .modifier(.rightOption), region: nil)
+        manager.start(lookup: .modifier(.rightOption), region: nil, monitorEvents: false)
         defer { manager.stop() }
         var taps = 0
         manager.onLookup = { _ in taps += 1 }
@@ -111,7 +165,7 @@ final class HotkeyManagerTests: XCTestCase {
 
     func testRecordingClearsPressedShortcutAndIgnoresInputUntilFinished() throws {
         let manager = HotkeyManager()
-        manager.start(lookup: .key(code: 17, modifiers: chord.rawValue), region: nil)
+        manager.start(lookup: .key(code: 17, modifiers: chord.rawValue), region: nil, monitorEvents: false)
         defer { manager.stop() }
         var taps = 0
         manager.onLookup = { _ in taps += 1 }

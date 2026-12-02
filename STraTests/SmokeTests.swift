@@ -26,6 +26,57 @@ final class SentenceTranslationServiceStreamingTests: XCTestCase {
         super.tearDown()
     }
 
+    @MainActor
+    func testOmlxUnauthorizedResponseLeavesBothSystemHotkeysUsable() async throws {
+        LLMProviderCredentialStore.setTestAPIKeyOverride("invalid-test-key", for: .omlx)
+        var requestCount = 0
+        MockLLMURLProtocol.requestHandler = { request in
+            requestCount += 1
+            return (
+                HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil,
+                                headerFields: ["Content-Type": "application/json"])!,
+                Data(#"{"error":{"message":"Invalid API key","type":"authentication_error"}}"#.utf8)
+            )
+        }
+        let service = SentenceTranslationService(session: .mockLLM)
+        let manager = HotkeyManager()
+        manager.start(lookup: .key(code: 2, modifiers: 0), region: .key(code: 3, modifiers: 0), monitorEvents: false)
+        defer { manager.stop() }
+        let failedRequest = expectation(description: "oMLX rejected the first lookup")
+        var lookups = 0
+        var regions = 0
+        manager.onLookup = { _ in
+            lookups += 1
+            Task {
+                do {
+                    _ = try await service.translateStreaming(
+                        text: "Hello", provider: .omlx, sourceLanguage: "en", targetLanguage: "zh-Hans",
+                        llmConfiguration: .init(provider: .omlx, model: "test-model", baseURL: "https://llm.example/v1"),
+                        onPartialResult: { _ in XCTFail("A rejected request must not emit translation chunks") }
+                    )
+                    XCTFail("Expected an authentication error")
+                } catch SentenceTranslationError.providerRejected(_, let code, _) {
+                    XCTAssertEqual(code, 401)
+                } catch {
+                    XCTFail("Unexpected error: \(error)")
+                }
+                failedRequest.fulfill()
+            }
+        }
+        manager.onRegion = { regions += 1 }
+        manager.handleSystemHotkey(.lookup, isPressed: true)
+        manager.handleSystemHotkey(.lookup, isPressed: false)
+        await fulfillment(of: [failedRequest], timeout: 3)
+        XCTAssertEqual(requestCount, 1)
+        manager.onLookup = { _ in lookups += 1 }
+        manager.handleSystemHotkey(.lookup, isPressed: true)
+        manager.handleSystemHotkey(.lookup, isPressed: false)
+        manager.handleSystemHotkey(.region, isPressed: true)
+        manager.handleSystemHotkey(.region, isPressed: false)
+        XCTAssertEqual(lookups, 2)
+        XCTAssertEqual(regions, 1)
+    }
+
     func testOmlxUsesItsOwnThinkingControlsAndAllowsRoomForTheAnswer() async throws {
         LLMProviderCredentialStore.setTestAPIKeyOverride("test-key", for: .omlx)
         for model in ["Inkling-2-Mini-MLX-8bit", "Qwen3-8B", "gpt-oss-20b"] {
