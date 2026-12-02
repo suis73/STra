@@ -19,6 +19,8 @@ Xcode で `STra.xcodeproj` を開いて `STra` スキームを実行するか、
 xcodebuild -project STra.xcodeproj -scheme STra -configuration Debug build
 ```
 
+Apple Silicon 版は固定バージョンの OCR 依存関係を取得し、ネイティブエンジン、モデル、ライブラリ、ライセンスを自動的に組み込みます。初回はインターネット接続が必要です。親ワークスペース、Homebrew、Python は不要です。[OCR ビルド手順](native/README.md)を参照してください。
+
 ## License
 
 MIT License

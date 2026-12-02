@@ -1,8 +1,32 @@
+import AppKit
+import CoreText
 import XCTest
 @testable import STra
 
 @MainActor
 final class DualOCRTests: XCTestCase {
+    func testBundledLocalOCRRecognizesTextWithoutVision() async throws {
+        let width = 1_200
+        let height = 120
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        ))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.textPosition = CGPoint(x: 20, y: 45)
+        let sample = NSAttributedString(string: "The quick brown fox jumps over the lazy dog.", attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 36, nil),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1),
+        ])
+        CTLineDraw(CTLineCreateWithAttributedString(sample), context)
+        let image = try XCTUnwrap(context.makeImage())
+        let lines = await LocalOCREngine().recognizeRegion(in: image)
+        let text = try XCTUnwrap(lines).map(\.text).joined(separator: " ")
+        XCTAssertTrue(text.lowercased().contains("quick brown fox"), text)
+    }
+
     private func arbitration() -> OCRArbitration<String> {
         OCRArbitration { $0.isEmpty ? nil : $0 }
     }

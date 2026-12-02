@@ -47,6 +47,10 @@ xcodebuild -project "STra.xcodeproj" -scheme "STra" clean
 - No `SwiftLint`, `SwiftFormat`, or `.editorconfig` currently configured.
 - Follow Xcode default formatting (4 spaces, no tabs).
 
+## Workspace boundary
+
+This repository contains the app, XCTest and native OCR implementation (`native/local-ocr.mm`). Native dependency acquisition and Xcode embedding live under `native/` and are required for standalone builds. Development benchmarks, profiling tools, performance reports, distribution signing, packaging scripts, caches, artifacts and delivery documentation belong to the parent workspace; follow its `AGENTS.MD` when present. Do not create `dist/`, `scripts/`, `docs/performance/` or packaging workflow documents here.
+
 ## Code Style Guidelines
 
 ### Formatting
@@ -123,12 +127,14 @@ xcodebuild -project "STra.xcodeproj" -scheme "STra" clean
 ### Dependencies
 - Avoid adding dependencies without explicit approval.
 - If a dependency is added, document it in this file.
-- Experimental dual-engine OCR packages bundle PP-OCRv6 Small, ONNX Runtime CPU, Tesseract OSD, Leptonica, and OpenCV. The pinned versions and packaging inputs are in [prepare-local-ocr.sh](scripts/build/prepare-local-ocr.sh).
+- Dual-engine OCR packages bundle PP-OCRv6 Small, ONNX Runtime CPU, Tesseract OSD, Leptonica, and OpenCV. Exact versions, upstream URLs and SHA-256 values are declared in `native/dependencies.lock` and `native/models.sha256`. Xcode builds them with `native/build-ocr.sh`; see [native/README.md](native/README.md). Full dual-engine builds currently target Apple Silicon. Distribution signing and packaging remain in the parent workspace.
 
 ### Testing Guidance
 - Prefer XCTest for native Swift tests.
 - Keep tests deterministic and fast.
 - Avoid network calls in unit tests; use stubs.
+- Layout tests that create `AppModel` must pass `startsSystemServices: false` to avoid registering shortcuts, changing login items or probing system privacy permissions.
+- Hotkey unit tests must pass `monitorEvents: false` to `HotkeyManager.start` and feed synthetic events directly, avoiding real event monitors and Accessibility permission records.
 
 ### Concurrency
 - Use Swift Concurrency (`async`/`await`) for asynchronous work.

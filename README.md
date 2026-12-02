@@ -19,6 +19,8 @@ Open `STra.xcodeproj` in Xcode and run the `STra` scheme, or use the following c
 xcodebuild -project STra.xcodeproj -scheme STra -configuration Debug build
 ```
 
+The Apple Silicon target automatically fetches the locked OCR dependencies, builds the native engine and embeds its libraries, models and licenses. The first build needs internet access; later builds use DerivedData caches. A complete Xcode installation is sufficient; Homebrew and Python are not required. See [OCR dependencies and standalone build](native/README.md) for the unsigned-development command, exact versions and cache behavior.
+
 ## License
 
 MIT License

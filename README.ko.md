@@ -19,6 +19,8 @@ Xcode에서 `STra.xcodeproj`를 열고 `STra` 스킴을 실행하거나 아래 �
 xcodebuild -project STra.xcodeproj -scheme STra -configuration Debug build
 ```
 
+Apple Silicon 빌드는 고정된 OCR 의존성을 내려받고 네이티브 엔진, 모델, 라이브러리와 라이선스를 자동으로 포함합니다. 첫 빌드에는 인터넷 연결이 필요하며 상위 작업 공간, Homebrew 또는 Python은 필요하지 않습니다. [OCR 빌드 안내](native/README.md)를 참고하세요。
+
 ## License
 
 MIT License

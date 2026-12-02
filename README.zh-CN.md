@@ -19,6 +19,8 @@ STra 是一款 macOS 菜单栏应用，可识别屏幕上的单词，也可翻�
 xcodebuild -project STra.xcodeproj -scheme STra -configuration Debug build
 ```
 
+Apple Silicon 版本会自动获取固定版本的 OCR 依赖、编译原生引擎，并将模型、运行库和许可证带入应用。首次构建需要联网，后续使用 DerivedData 缓存；不依赖外层工作区、Homebrew 或 Python。无需发布证书的构建命令和依赖说明见 [OCR 独立构建](native/README.md)。
+
 ## License
 
 MIT License

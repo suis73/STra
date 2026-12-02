@@ -1,0 +1,4 @@
+*.sh text eol=lf
+native/dependencies.lock text eol=lf
+native/models.sha256 text eol=lf
+native/characters.json text eol=lf

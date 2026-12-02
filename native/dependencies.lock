@@ -1,0 +1,10 @@
+# filename<TAB>SHA-256<TAB>immutable download URL
+cmake-4.2.3.tar.gz	c2302d3e9c48daabee5ea7c4db4b2b93b989bcc89dae8b760880e00120641b5b	https://github.com/Kitware/CMake/releases/download/v4.2.3/cmake-4.2.3-macos-universal.tar.gz
+opencv-4.13.0.tar.gz	1d40ca017ea51c533cf9fd5cbde5b5fe7ae248291ddf2af99d4c17cf8e13017d	https://codeload.github.com/opencv/opencv/tar.gz/refs/tags/4.13.0
+tesseract-5.5.1.tar.gz	a7a3f2a7420cb6a6a94d80c24163e183cf1d2f1bed2df3bbc397c81808a57237	https://codeload.github.com/tesseract-ocr/tesseract/tar.gz/refs/tags/5.5.1
+leptonica-1.85.0.tar.gz	c01376bce0379d4ea4bc2ec5d5cbddaa49e2f06f88242619ab8c059e21adf233	https://codeload.github.com/DanBloomberg/leptonica/tar.gz/refs/tags/1.85.0
+onnxruntime-1.31.1.nupkg	6871ccbc97f3d5bdb4095a1dcec33aa78d56f6ed8de5980ef5fa1d9f2e7c679a	https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.1/microsoft.ml.onnxruntime.1.31.1.nupkg
+det-model.tar	d218f6fbf0f1c23d2161bd6ac7f5eaa6104fa89955c09290497e31008e2618e4	https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_small_det_onnx_infer.tar
+rec-model.tar	d267ab077a44a0eedb1ea8f8c542d263f211de8e9d7a029bf9fcfff7e5a88fb1	https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_small_rec_onnx_infer.tar
+osd.traineddata	9cf5d576fcc47564f11265841e5ca839001e7e6f38ff7f7aacf46d15a96b00ff	https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/139ff127aaee3cb0270fd29411fec75d610d728c/osd.traineddata
+paddle-license.txt	3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e	https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf/LICENSE
