@@ -504,7 +504,12 @@ final class AppModel: ObservableObject {
     ]
 
     @MainActor
-    init(settings: SettingsStore? = nil, permissions: PermissionManager? = nil, modelContext: ModelContext) {
+    init(
+        settings: SettingsStore? = nil,
+        permissions: PermissionManager? = nil,
+        modelContext: ModelContext,
+        startsSystemServices: Bool = true
+    ) {
         let resolvedSettings = settings ?? SettingsStore()
         let resolvedPermissions = permissions ?? PermissionManager()
         self.settings = resolvedSettings
@@ -551,6 +556,8 @@ final class AppModel: ObservableObject {
         hotkeyManager.onRegion = { [weak self] in
             self?.handleRegionHotkey()
         }
+        // Layout tests need the model without registering shortcuts or probing system permissions.
+        guard startsSystemServices else { return }
         bindSettings()
         resolvedPermissions.$status
             .sink { [weak self] _ in

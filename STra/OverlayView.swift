@@ -667,8 +667,10 @@ struct OverlayView: View {
             if paragraphBodyUsesScrollView {
                 ScrollView {
                     paragraphBodyContent(content: content)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxHeight: paragraphBodyMaxHeight)
+                .scrollIndicators(.visible)
+                .frame(height: paragraphBodyMaxHeight)
             } else {
                 paragraphBodyContent(content: content)
                     .fixedSize(horizontal: false, vertical: true)

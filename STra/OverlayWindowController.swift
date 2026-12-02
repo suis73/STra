@@ -1465,21 +1465,40 @@ final class OverlayWindowController: NSWindowController {
     }
 
     private func measuredFrame(for anchor: CGPoint) -> CGRect {
+        var paragraphOverlayMaxHeight: CGFloat?
         let wordOverlayMaxHeight: CGFloat?
-        if case .result = model.overlayState {
+        switch model.overlayState {
+        case .result:
             let naturalHeight = measureOverlaySize(maxHeight: nil, scrollingEnabled: false).height
             wordOverlayMaxHeight = WordOverlayLayout.scrollHeight(
                 naturalHeight: naturalHeight,
                 anchor: anchor,
                 screenFrame: visibleScreenFrame(for: anchor)
             )
-        } else {
+        case .paragraphLoading, .paragraphResult, .ocrPreparing(isRegion: true):
+            wordOverlayMaxHeight = nil
+            let naturalHeight = measureOverlaySize(maxHeight: nil, scrollingEnabled: false).height
+                + paragraphOverlayRenderedHeightSafetyInset
+            let screenPoint = manualOrigin.map {
+                CGPoint(x: $0.x + (window?.frame.width ?? 0) / 2, y: $0.y + (window?.frame.height ?? 0) / 2)
+            } ?? anchor
+            let screenFrame = visibleScreenFrame(for: screenPoint)
+            let layout = ParagraphOverlayLayout.resolve(
+                naturalPanelHeight: naturalHeight,
+                spaceBelow: anchor.y - screenFrame.minY,
+                spaceAbove: screenFrame.maxY - anchor.y
+            )
+            let heightLimit = manualOrigin == nil
+                ? layout.maxPanelHeight
+                : max(1, screenFrame.height - 2 * WordOverlayLayout.edgeInset)
+            paragraphOverlayMaxHeight = naturalHeight > heightLimit ? heightLimit : nil
+        default:
             wordOverlayMaxHeight = nil
         }
 
         applyOverlayLayout(
-            maxHeight: currentParagraphOverlayMaxHeight,
-            scrollingEnabled: currentParagraphOverlayScrollingEnabled,
+            maxHeight: paragraphOverlayMaxHeight,
+            scrollingEnabled: paragraphOverlayMaxHeight != nil,
             wordOverlayMaxHeight: wordOverlayMaxHeight
         )
         hostingView.invalidateIntrinsicContentSize()

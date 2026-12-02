@@ -1,5 +1,66 @@
+import AppKit
+import SwiftData
 import XCTest
 @testable import STra
+
+@MainActor
+final class ParagraphOverlayScrollTests: XCTestCase {
+    func testUnanchoredSentenceResultsStayOnScreenAndScrollToTheLastService() async throws {
+        let screen = try XCTUnwrap(NSScreen.main).visibleFrame
+        let suite = "ParagraphOverlayScrollTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        let container = try ModelContainer(
+            for: WordRecord.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let model = AppModel(settings: settings, modelContext: container.mainContext, startsSystemServices: false)
+        let controller = model.overlayWindowController
+        defer { controller.hide() }
+        let anchor = CGPoint(x: screen.midX, y: screen.midY)
+        model.overlayState = .paragraphResult(ParagraphOverlayContent(translationState: .ready("Short translation")))
+        controller.show(at: anchor)
+        await Task.yield()
+
+        let longText = Array(repeating: "This is a long translated paragraph that must remain readable.", count: 100).joined(separator: "\n")
+        model.overlayState = .paragraphResult(ParagraphOverlayContent(
+            translationState: .ready(longText),
+            serviceResults: [.init(sourceType: .google, modelName: nil, state: .ready("Last service translation"))]
+        ))
+        await Task.yield()
+        controller.refreshLayoutIfNeeded(at: anchor)
+        let window = try XCTUnwrap(controller.window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(window.frame.height, screen.height)
+        XCTAssertGreaterThanOrEqual(window.frame.minY, screen.minY)
+        XCTAssertLessThanOrEqual(window.frame.maxY, screen.maxY)
+
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+        }
+        let scroll = try XCTUnwrap(scrollView(in: XCTUnwrap(window.contentView)))
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height)
+        let bottom = document.bounds.maxY - scroll.contentView.bounds.height
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: bottom))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        XCTAssertEqual(scroll.contentView.bounds.maxY, document.bounds.maxY, accuracy: 1)
+
+        controller.beginManualPositioning()
+        controller.endManualPositioning()
+        controller.refreshLayoutIfNeeded(at: anchor)
+        XCTAssertGreaterThanOrEqual(window.frame.minY, screen.minY)
+        XCTAssertLessThanOrEqual(window.frame.maxY, screen.maxY)
+
+        model.overlayState = .paragraphResult(ParagraphOverlayContent(translationState: .ready("Short again")))
+        await Task.yield()
+        controller.refreshLayoutIfNeeded(at: anchor)
+        XCTAssertLessThan(window.frame.height, screen.height / 2)
+        XCTAssertNil(scrollView(in: try XCTUnwrap(window.contentView)))
+    }
+}
 
 final class WordOverlayScrollLayoutTests: XCTestCase {
     func testOnlyOverflowUsesScrollingAndFitsOnOneSideOfTheCursor() {
