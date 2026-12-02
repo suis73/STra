@@ -73,10 +73,6 @@ struct TTSServiceRow: View {
             Image("TTSYoudao")
                 .resizable()
                 .interpolation(.high)
-        case .bing:
-            Image("TTSBing")
-                .resizable()
-                .interpolation(.high)
         case .google:
             Image("TTSGoogle")
                 .resizable()

@@ -241,14 +241,6 @@ struct SentenceServiceRow: View {
             Image("TTSGoogle")
                 .resizable()
                 .interpolation(.high)
-        case .bing:
-            Image("TTSBing")
-                .resizable()
-                .interpolation(.high)
-        case .youdao:
-            Image("TTSYoudao")
-                .resizable()
-                .interpolation(.high)
         case .openAI:
             Image(systemName: "sparkles")
                 .font(.system(size: 15, weight: .semibold))
@@ -265,10 +257,6 @@ struct SentenceServiceRow: View {
             Image(systemName: "waveform.path.ecg")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.cyan)
-        case .zhipu:
-            Image(systemName: "sparkle.magnifyingglass")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.indigo)
         case .ollama:
             Image(systemName: "desktopcomputer")
                 .font(.system(size: 15, weight: .semibold))
@@ -346,10 +334,6 @@ struct SentenceServiceRow: View {
             return L("Native Translation")
         case .google:
             return L("Google Translate")
-        case .bing:
-            return L("Bing Translate")
-        case .youdao:
-            return L("Youdao Translate")
         case .openAI:
             return "OpenAI"
         case .anthropic:
@@ -358,8 +342,6 @@ struct SentenceServiceRow: View {
             return "Gemini"
         case .deepSeek:
             return "DeepSeek"
-        case .zhipu:
-            return L("Zhipu")
         case .ollama:
             return "Ollama"
         case .omlx:
@@ -374,10 +356,6 @@ struct SentenceServiceRow: View {
             return L("System Translation")
         case .google:
             return L("Google web translation")
-        case .bing:
-            return L("Bing web translation")
-        case .youdao:
-            return L("Youdao web translation")
         case .openAI:
             return L("OpenAI API translation")
         case .anthropic:
@@ -386,8 +364,6 @@ struct SentenceServiceRow: View {
             return L("Gemini API translation")
         case .deepSeek:
             return L("DeepSeek API translation")
-        case .zhipu:
-            return L("Zhipu API translation")
         case .ollama:
             return L("Local Ollama translation")
         case .omlx:
@@ -419,35 +395,6 @@ struct SentenceServiceRow: View {
                         }
                     )
                 )
-            }
-
-            if source.type == .zhipu {
-                llmFieldRow(title: L("Region")) {
-                    Picker(
-                        "",
-                        selection: Binding(
-                            get: {
-                                settings.llmProviderConfiguration(for: source.type).zhipuRegion ?? .domestic
-                            },
-                            set: { region in
-                                let configuration = settings.llmProviderConfiguration(for: source.type)
-                                settings.updateLLMProviderConfiguration(
-                                    for: source.type,
-                                    model: configuration.model,
-                                    baseURL: region.defaultBaseURL,
-                                    zhipuRegion: region
-                                )
-                                onConfigurationChange()
-                            }
-                        )
-                    ) {
-                        ForEach(ZhipuAPIRegion.allCases, id: \.self) { region in
-                            Text(region.displayName).tag(region)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
             }
 
             llmFieldRow(title: L("Base URL")) {

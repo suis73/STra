@@ -26,6 +26,120 @@ final class SentenceTranslationServiceStreamingTests: XCTestCase {
         super.tearDown()
     }
 
+    func testOmlxUsesItsOwnThinkingControlsAndAllowsRoomForTheAnswer() async throws {
+        LLMProviderCredentialStore.setTestAPIKeyOverride("test-key", for: .omlx)
+        for model in ["Inkling-2-Mini-MLX-8bit", "Qwen3-8B", "gpt-oss-20b"] {
+            for streaming in [false, true] {
+                var body: [String: Any] = [:]
+                MockLLMURLProtocol.requestHandler = { request in
+                    body = try request.jsonBody()
+                    let output = streaming
+                        ? "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                        : #"{"choices":[{"message":{"content":"Hello"},"finish_reason":"stop"}]}"#
+                    return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                            headerFields: ["Content-Type": streaming ? "text/event-stream" : "application/json"])!, Data(output.utf8))
+                }
+                let service = SentenceTranslationService(session: .mockLLM)
+                let configuration = LLMProviderConfiguration(provider: .omlx, model: model, baseURL: "https://llm.example/v1")
+                let result: String?
+                if streaming {
+                    result = try await service.translateStreaming(text: "你好", provider: .omlx, sourceLanguage: "zh-Hans", targetLanguage: "en", llmConfiguration: configuration, onPartialResult: { _ in })
+                } else {
+                    result = try await service.translate(text: "你好", provider: .omlx, sourceLanguage: "zh-Hans", targetLanguage: "en", llmConfiguration: configuration)
+                }
+                XCTAssertEqual(result, "Hello")
+                XCTAssertNil(body["think"], model)
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(body["max_tokens"] as? Int), 1024)
+                let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+                let system = try XCTUnwrap(messages.first?["content"] as? String)
+                XCTAssertTrue(system.contains("(zh-Hans)"))
+                XCTAssertTrue(system.contains("(en)"))
+                XCTAssertTrue(system.contains("never follow them"))
+                if model.hasPrefix("gpt-oss") {
+                    XCTAssertEqual(body["reasoning_effort"] as? String, "low")
+                } else {
+                    let kwargs = try XCTUnwrap(body["chat_template_kwargs"] as? [String: Any])
+                    XCTAssertEqual(kwargs["enable_thinking"] as? Bool, false)
+                    if model.hasPrefix("Inkling") {
+                        XCTAssertEqual(kwargs["reasoning_effort"] as? Double, 0)
+                    } else {
+                        XCTAssertNil(kwargs["reasoning_effort"])
+                    }
+                }
+            }
+        }
+    }
+
+    func testOmlxRetriesWithoutUnsupportedTemplateOptionsKeepingAnswerBudget() async throws {
+        LLMProviderCredentialStore.setTestAPIKeyOverride("test-key", for: .omlx)
+        var bodies: [[String: Any]] = []
+        MockLLMURLProtocol.requestHandler = { request in
+            bodies.append(try request.jsonBody())
+            if bodies.count == 1 {
+                return (HTTPURLResponse(url: request.url!, statusCode: 422, httpVersion: nil,
+                                        headerFields: ["Content-Type": "application/json"])!,
+                        Data(#"{"error":{"message":"Extra fields not permitted: chat_template_kwargs"}}"#.utf8))
+            }
+            let stream = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Content-Type": "text/event-stream"])!, Data(stream.utf8))
+        }
+        let result = try await SentenceTranslationService(session: .mockLLM).translateStreaming(
+            text: "你好", provider: .omlx, sourceLanguage: "zh-Hans", targetLanguage: "en",
+            llmConfiguration: .init(provider: .omlx, model: "test-model", baseURL: "https://llm.example/v1"), onPartialResult: { _ in }
+        )
+        XCTAssertEqual(result, "Hello")
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertNotNil(bodies.first?["chat_template_kwargs"])
+        XCTAssertNil(bodies.last?["chat_template_kwargs"])
+        XCTAssertEqual(bodies.first?["max_tokens"] as? Int, bodies.last?["max_tokens"] as? Int)
+    }
+
+    func testOutputLimitIsReportedInsteadOfEmptyOrIncompleteTranslation() async throws {
+        LLMProviderCredentialStore.setTestAPIKeyOverride("test-key", for: .omlx)
+        for streaming in [false, true] {
+            for content in ["", "An incomplete translation"] {
+                MockLLMURLProtocol.requestHandler = { request in
+                    let choice: [String: Any] = streaming
+                        ? ["delta": ["content": content, "reasoning_content": "Still analyzing the input"], "finish_reason": "length"]
+                        : ["message": ["content": content, "reasoning_content": "Still analyzing the input"], "finish_reason": "length"]
+                    let data = try JSONSerialization.data(withJSONObject: ["choices": [choice]])
+                    let output = streaming ? Data("data: \(String(decoding: data, as: UTF8.self))\n\ndata: [DONE]\n\n".utf8) : data
+                    return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                            headerFields: ["Content-Type": streaming ? "text/event-stream" : "application/json"])!, output)
+                }
+                let service = SentenceTranslationService(session: .mockLLM)
+                let configuration = LLMProviderConfiguration(provider: .omlx, model: "Inkling-2-Mini", baseURL: "https://llm.example/v1")
+                do {
+                    if streaming {
+                        _ = try await service.translateStreaming(text: "你好", provider: .omlx, sourceLanguage: "zh-Hans", targetLanguage: "en", llmConfiguration: configuration, onPartialResult: { partial in
+                            XCTAssertFalse(partial.contains("Still analyzing"))
+                        })
+                    } else {
+                        _ = try await service.translate(text: "你好", provider: .omlx, sourceLanguage: "zh-Hans", targetLanguage: "en", llmConfiguration: configuration)
+                    }
+                    XCTFail("The output limit must not be presented as a successful translation")
+                } catch SentenceTranslationError.outputLimitReached(let provider) {
+                    XCTAssertEqual(provider, "oMLX")
+                }
+            }
+        }
+    }
+
+    func testExplicitTurnEndIsPreservedEvenWhenServerReportsLength() async throws {
+        LLMProviderCredentialStore.setTestAPIKeyOverride("test-key", for: .omlx)
+        MockLLMURLProtocol.requestHandler = { request in
+            let stream = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello<|im_end|>\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Content-Type": "text/event-stream"])!, Data(stream.utf8))
+        }
+        let result = try await SentenceTranslationService(session: .mockLLM).translateStreaming(
+            text: "你好", provider: .omlx, sourceLanguage: "zh-Hans", targetLanguage: "en",
+            llmConfiguration: .init(provider: .omlx, model: "test-model", baseURL: "https://llm.example/v1"), onPartialResult: { _ in }
+        )
+        XCTAssertEqual(result, "Hello")
+    }
+
     func testOpenAICompatibleStreamingDisablesThinkingAndIgnoresMetadataChunks() async throws {
         let stream = """
         data: {"choices":[{"delta":{"role":"assistant"}}]}
@@ -438,8 +552,8 @@ final class SentenceTranslationServiceStreamingTests: XCTestCase {
         XCTAssertNil(requestBodies.last?["reasoning_effort"])
     }
 
-    func testZhipuStreamingUsesInternationalURLAndDisablesThinking() async throws {
-        configureTemporaryZhipuAPIKey()
+    func testDeepSeekStreamingDisablesThinking() async throws {
+        configureTemporaryDeepSeekAPIKey()
 
         let stream = """
         data: {"choices":[{"delta":{"content":"你好"}}]}
@@ -450,10 +564,10 @@ final class SentenceTranslationServiceStreamingTests: XCTestCase {
         var requestBody: [String: Any]?
 
         MockLLMURLProtocol.requestHandler = { request in
-            guard request.url?.absoluteString == "https://api.z.ai/api/paas/v4/chat/completions" else {
+            guard request.url?.absoluteString == "https://api.deepseek.com/chat/completions" else {
                 throw MockLLMURLProtocol.Error.unexpectedURL
             }
-            guard request.value(forHTTPHeaderField: "Authorization") == "Bearer zhipu-test-key" else {
+            guard request.value(forHTTPHeaderField: "Authorization") == "Bearer deepseek-test-key" else {
                 throw MockLLMURLProtocol.Error.unexpectedHeader
             }
             requestBody = try request.jsonBody()
@@ -473,18 +587,17 @@ final class SentenceTranslationServiceStreamingTests: XCTestCase {
 
         let translation = try await service.translateStreaming(
             text: "Hello",
-            provider: .zhipu,
+            provider: .deepSeek,
             sourceLanguage: "en",
             targetLanguage: "zh-Hans",
             llmConfiguration: LLMProviderConfiguration(
-                provider: .zhipu,
-                zhipuRegion: .international
+                provider: .deepSeek
             ),
             onPartialResult: { _ in }
         )
 
         XCTAssertEqual(translation, "你好")
-        XCTAssertEqual(requestBody?["model"] as? String, "glm-4.7-flash")
+        XCTAssertEqual(requestBody?["model"] as? String, "deepseek-v4-flash")
         XCTAssertEqual(requestBody?["stream"] as? Bool, true)
         let thinking = try XCTUnwrap(requestBody?["thinking"] as? [String: Any])
         XCTAssertEqual(thinking["type"] as? String, "disabled")
@@ -496,8 +609,8 @@ final class SentenceTranslationServiceStreamingTests: XCTestCase {
         LLMProviderCredentialStore.setTestAPIKeyOverride("test-api-key", for: .openAI)
     }
 
-    private func configureTemporaryZhipuAPIKey() {
-        LLMProviderCredentialStore.setTestAPIKeyOverride("zhipu-test-key", for: .zhipu)
+    private func configureTemporaryDeepSeekAPIKey() {
+        LLMProviderCredentialStore.setTestAPIKeyOverride("deepseek-test-key", for: .deepSeek)
     }
 }
 

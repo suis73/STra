@@ -1,114 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Dual-engine OCR (Experimental)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dual-engine OCR (Experimental)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "双引擎 OCR（实验性）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "雙引擎 OCR（實驗性）"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デュアルエンジン OCR（試験運用）"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "듀얼 엔진 OCR(실험 기능)"
-          }
-        }
-      }
-    },
-    "Prefer Vision for" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prefer Vision for"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "优先等待 Vision"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "優先等待 Vision"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vision の優先待機時間"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vision 우선 대기 시간"
-          }
-        }
-      }
-    },
-    "Vision verification limit" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vision verification limit"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vision 校验时限"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vision 校驗時限"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vision の検証制限時間"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vision 검증 제한 시간"
-          }
-        }
-      }
-    },
-    "" : {
-
-    },
     "--" : {
 
     },
@@ -936,40 +828,6 @@
         }
       }
     },
-    "Bing Translate" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bing Translate"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bing 翻訳"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bing 번역"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "必应翻译"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "必應翻譯"
-          }
-        }
-      }
-    },
     "Bing web dictionary" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -989,40 +847,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "必應網頁詞典"
-          }
-        }
-      }
-    },
-    "Bing web translation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bing web translation"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bing ウェブ翻訳"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bing 웹 번역"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "必应网页翻译"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "必應網頁翻譯"
           }
         }
       }
@@ -1173,23 +997,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更改應用的顯示語言"
-          }
-        }
-      }
-    },
-    "China" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "China"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "国内"
           }
         }
       }
@@ -3487,23 +3294,6 @@
         }
       }
     },
-    "Global" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Global"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "国外"
-          }
-        }
-      }
-    },
     "Good quality, requires signature" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3815,41 +3605,6 @@
         }
       }
     },
-    "High quality neural voice" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "High quality neural voice"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "高品質ニューラル音声"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "고품질 신경망 음성"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "高品质神经网络语音"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "高品質神經網路語音"
-          }
-        }
-      }
-    },
     "Press a shortcut…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3990,41 +3745,6 @@
         }
       }
     },
-    "Region Translation" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Region Translation"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "範囲翻訳"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "영역 번역"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手动框选翻译"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手動框選翻譯"
-          }
-        }
-      }
-    },
     "Not Assigned" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4056,41 +3776,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未設定"
-          }
-        }
-      }
-    },
-    "Use the region shortcut to select an area to translate" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use the region shortcut to select an area to translate"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "範囲翻訳のショートカットで翻訳する範囲を選択します"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "영역 단축키를 눌러 번역할 영역을 선택합니다"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按框选快捷键，选择要翻译的屏幕区域"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按框選快速鍵，選擇要翻譯的螢幕區域"
           }
         }
       }
@@ -5371,6 +5056,16 @@
         }
       }
     },
+    "The model reached its output limit before finishing the translation. Please try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The model reached its output limit before finishing the translation. Please try again." } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "モデルが出力上限に達し、翻訳を完了できませんでした。もう一度お試しください。" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "모델이 출력 한도에 도달하여 번역을 완료하지 못했습니다. 다시 시도해 주세요." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "模型达到输出上限，翻译尚未完成。请重试。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "模型達到輸出上限，翻譯尚未完成。請重試。" } }
+      }
+    },
     "No translation result" : {
       "localizations" : {
         "en" : {
@@ -6350,23 +6045,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新整理狀態"
-          }
-        }
-      }
-    },
-    "Region" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Region"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "区域"
           }
         }
       }
@@ -8190,41 +7868,6 @@
         }
       }
     },
-    "Translate Selected Text" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Translate Selected Text"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択テキストを翻訳"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "선택한 텍스트 번역"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "翻译选中文本"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "翻譯選取文字"
-          }
-        }
-      }
-    },
     "Sentence/Screenshot Translation Target Language" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9162,40 +8805,6 @@
         }
       }
     },
-    "Youdao Translate" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Youdao Translate"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有道翻訳"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "유다오 번역"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有道翻译"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有道翻譯"
-          }
-        }
-      }
-    },
     "Youdao web dictionary" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -9215,92 +8824,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有道網頁詞典"
-          }
-        }
-      }
-    },
-    "Youdao web translation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Youdao web translation"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有道ウェブ翻訳"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "유다오 웹 번역"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有道网页翻译"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有道網頁翻譯"
-          }
-        }
-      }
-    },
-    "Zhipu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zhipu"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zhipu"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zhipu"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "智谱"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "智譜"
-          }
-        }
-      }
-    },
-    "Zhipu API translation" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zhipu API translation"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "智谱 API 翻译"
           }
         }
       }

@@ -884,12 +884,12 @@ final class AppModel: ObservableObject {
     }
 
     private var shouldPrepareVisionEagerly: Bool {
-        !settings.dualOCREnabled || usesImageSentenceTranslation
+        usesImageSentenceTranslation
             || settings.ocrPreferredLanguages.contains { !LocalOCRLanguageCoverage.supports($0) }
     }
 
     func prepareOCR() {
-        if settings.dualOCREnabled { Task { await localOCR.prepare() } }
+        Task { await localOCR.prepare() }
         if shouldPrepareVisionEagerly {
             ocrService.startPreparation(preferredLanguages: settings.ocrPreferredLanguages)
         }
@@ -945,7 +945,7 @@ final class AppModel: ObservableObject {
         guard !Task.isCancelled, activeLookupID == lookupID else { return }
         let performance = lookupPerformanceContext(for: lookupID)
         performance?.begin(.routeResolution)
-        let timing = settings.dualOCREnabled ? settings.ocrTiming : nil
+        let timing = settings.ocrTiming
         let preferredLanguages = settings.ocrPreferredLanguages
         let selectedTextProbeRequest = request.selectedTextProbeRequest
         var ocrRouteConfirmed = false
@@ -1059,7 +1059,7 @@ final class AppModel: ObservableObject {
 
         case .ocr(let candidate):
             activeLookupMode = .word
-            if case .submitted(let submission) = candidate, let timing {
+            if case .submitted(let submission) = candidate {
                 await presentDualOCR(
                     lookupID: lookupID, timing: timing,
                     text: { result in
@@ -1083,7 +1083,7 @@ final class AppModel: ObservableObject {
 
     private func loadOcrWordCandidate(
         request: SinglePressLookupRequest,
-        timing: OCRTiming?,
+        timing: OCRTiming,
         preferredLanguages: [String],
         onPreparationWait: @escaping (Bool) -> Void
     ) async -> OcrWordCandidateLoadResult {
@@ -1117,7 +1117,6 @@ final class AppModel: ObservableObject {
                 preferredLanguages: preferredLanguages, onPreparationWait: onPreparationWait
             )
         }
-        guard let timing else { return await vision() }
         return .submitted(DualOCR.Submission(timing: timing, vision: vision) {
             guard let match = await self.localOCR.recognizeWord(in: image, point: point) else { return nil }
             return .word(OcrWordCandidate(word: match.word, captureRect: rect, wordBoxes: match.boxes))
@@ -1616,7 +1615,7 @@ final class AppModel: ObservableObject {
     private func performManualParagraphRegionLookup(rect: CGRect, lookupID: UUID) async {
         guard !Task.isCancelled, activeLookupID == lookupID else { return }
         let anchor = overlayAnchor
-        let timing = settings.dualOCREnabled ? settings.ocrTiming : nil
+        let timing = settings.ocrTiming
         let preferredLanguages = settings.ocrPreferredLanguages
 
         guard let capture = await captureService.capture(rect: rect) else {
@@ -1685,23 +1684,19 @@ final class AppModel: ObservableObject {
             }
         }
 
-        if let timing {
-            await presentDualOCR(
-                lookupID: lookupID, timing: timing,
-                text: { result in
-                    guard case .success(let lines) = result else { return nil }
-                    let text = OCRService.recognizedText(from: lines)
-                    return text.isEmpty ? nil : text
-                },
-                submission: DualOCR.Submission(timing: timing, vision: vision) {
-                    guard let lines = await self.localOCR.recognizeRegion(in: capture.image) else { return nil }
-                    return .success(lines)
-                },
-                present: present
-            )
-        } else {
-            await present(await vision(), lookupID, nil)
-        }
+        await presentDualOCR(
+            lookupID: lookupID, timing: timing,
+            text: { result in
+                guard case .success(let lines) = result else { return nil }
+                let text = OCRService.recognizedText(from: lines)
+                return text.isEmpty ? nil : text
+            },
+            submission: DualOCR.Submission(timing: timing, vision: vision) {
+                guard let lines = await self.localOCR.recognizeRegion(in: capture.image) else { return nil }
+                return .success(lines)
+            },
+            present: present
+        )
     }
 
     private func renderOCRRegion(
@@ -2543,9 +2538,9 @@ final class AppModel: ObservableObject {
     }
 
     private func bindSettings() {
-        Publishers.CombineLatest3(settings.$hotkey, settings.$regionHotkey, settings.$ocrSentenceTranslationEnabled)
-            .sink { [weak self] lookup, region, regionEnabled in
-                self?.hotkeyManager.start(lookup: lookup, region: regionEnabled ? region : nil)
+        settings.$hotkey.combineLatest(settings.$regionHotkey)
+            .sink { [weak self] lookup, region in
+                self?.hotkeyManager.start(lookup: lookup, region: region)
             }
             .store(in: &cancellables)
 
@@ -2573,8 +2568,8 @@ final class AppModel: ObservableObject {
         }
         .store(in: &cancellables)
 
-        settings.$ocrPreferredLanguages.combineLatest(settings.$dualOCREnabled)
-            .removeDuplicates { $0 == $1 }
+        settings.$ocrPreferredLanguages
+            .removeDuplicates()
             .dropFirst()
             .sink { [weak self] _ in
                 self?.dismissOverlay()
@@ -2716,7 +2711,7 @@ final class AppModel: ObservableObject {
         ocrService.resumePreparationAfterWake(
             preferredLanguages: settings.ocrPreferredLanguages, eagerly: shouldPrepareVisionEagerly
         )
-        if settings.dualOCREnabled { Task { await localOCR.prepare() } }
+        Task { await localOCR.prepare() }
     }
 
     private func handleScreenConfigurationChange() {
@@ -2753,7 +2748,7 @@ final class AppModel: ObservableObject {
         guard !isHotkeyActive else { return }
         hotkeyManager.start(
             lookup: settings.hotkey,
-            region: settings.ocrSentenceTranslationEnabled ? settings.regionHotkey : nil
+            region: settings.regionHotkey
         )
     }
 

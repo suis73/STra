@@ -68,7 +68,7 @@ final class SentenceLatencyTester: ObservableObject {
         switch type {
         case .native:
             return .local
-        case .google, .bing, .youdao, .openAI, .anthropic, .gemini, .deepSeek, .zhipu, .ollama, .omlx:
+        case .google, .openAI, .anthropic, .gemini, .deepSeek, .ollama, .omlx:
             return await testThirdPartyService(type: type, configuration: configuration)
         }
     }
@@ -115,7 +115,7 @@ final class SentenceLatencyTester: ObservableObject {
         from sources: [SentenceTranslationSource]
     ) -> [SentenceTranslationSource.SourceType] {
         guard !sources.isEmpty else {
-            return [.google, .bing, .youdao]
+            return [.google]
         }
 
         let regularTypes = sources

@@ -1,6 +1,5 @@
 import AVFoundation
 import Combine
-import CryptoKit
 import Foundation
 import os.log
 
@@ -263,7 +262,7 @@ final class SpeechService: ObservableObject {
                 requestID: requestID,
                 performance: performance
             )
-        case .youdao, .bing, .google, .baidu:
+        case .youdao, .google, .baidu:
             logger.info("🌐 Using online TTS: \(provider.displayName)")
             performance?.begin(.ttsFetch)
             let task = Task { [weak self] in
@@ -503,7 +502,6 @@ final class SpeechService: ObservableObject {
 @MainActor
 final class TTSServiceFactory: TTSServiceFetching {
     private let youdaoService = YoudaoTTSService()
-    private let bingService = BingTTSService()
     private let googleService = GoogleTTSService()
     private let baiduService = BaiduTTSService()
 
@@ -517,13 +515,6 @@ final class TTSServiceFactory: TTSServiceFetching {
         switch provider {
         case .youdao:
             return try await youdaoService.fetchAudio(
-                text: text,
-                language: language,
-                useAmericanAccent: useAmericanAccent,
-                disableCache: disableCache
-            )
-        case .bing:
-            return try await bingService.fetchAudio(
                 text: text,
                 language: language,
                 useAmericanAccent: useAmericanAccent,
@@ -555,9 +546,6 @@ enum TTSError: Error, LocalizedError {
     case networkError(Error)
     case invalidResponse
     case audioDecodeError
-    case tokenExpired
-    case tokenExtractionFailed(String)
-    case webSocketError(String)
 
     var errorDescription: String? {
         switch self {
@@ -571,12 +559,6 @@ enum TTSError: Error, LocalizedError {
             return "Invalid response from server"
         case .audioDecodeError:
             return "Failed to decode audio data"
-        case .tokenExpired:
-            return "Token expired"
-        case .tokenExtractionFailed(let msg):
-            return "Token extraction failed: \(msg)"
-        case .webSocketError(let msg):
-            return "WebSocket error: \(msg)"
         }
     }
 }
@@ -748,306 +730,6 @@ final class BaiduTTSService {
         ]
 
         return languageMap[language] ?? "en"
-    }
-}
-
-// MARK: - Edge TTS Service
-//
-// Uses URLSession.webSocketTask (same networking stack as Google TTS) with
-// Sec-MS-GEC DRM token authentication.  URLSession handles system proxies
-// correctly, unlike NWConnection which caused POSIX 53 errors through
-// Clash/V2Ray.
-
-protocol TTSWebSocketTasking: AnyObject, Sendable {
-    nonisolated func resume()
-    nonisolated func send(_ message: URLSessionWebSocketTask.Message) async throws
-    nonisolated func receive() async throws -> URLSessionWebSocketTask.Message
-    nonisolated func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
-}
-
-protocol TTSWebSocketTaskCreating: Sendable {
-    nonisolated func makeTask(for request: URLRequest) -> any TTSWebSocketTasking
-}
-
-extension URLSessionWebSocketTask: TTSWebSocketTasking {}
-
-struct URLSessionTTSWebSocketTaskFactory: TTSWebSocketTaskCreating {
-    let session: URLSession
-
-    nonisolated init(session: URLSession = .shared) {
-        self.session = session
-    }
-
-    nonisolated func makeTask(for request: URLRequest) -> any TTSWebSocketTasking {
-        session.webSocketTask(with: request)
-    }
-}
-
-final class EdgeTTSService {
-    private let logger = Logger(subsystem: "com.suis.stra", category: "EdgeTTS")
-    private let taskFactory: any TTSWebSocketTaskCreating
-    private let timeoutNanoseconds: UInt64
-
-    private let trustedClientToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-    private let secMsGecVersion = "1-143.0.3650.75"
-    private let userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-        + " (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
-
-    init(
-        taskFactory: any TTSWebSocketTaskCreating = URLSessionTTSWebSocketTaskFactory(),
-        timeoutNanoseconds: UInt64 = 30_000_000_000
-    ) {
-        self.taskFactory = taskFactory
-        self.timeoutNanoseconds = timeoutNanoseconds
-    }
-
-    func fetchAudio(text: String, language: String?, useAmericanAccent: Bool = true) async throws -> Data {
-        logger.info("🌐 Starting Edge TTS (URLSession WebSocket)...")
-
-        let connectionId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        let secMsGec = generateSecMsGec()
-        let muid = generateMUID()
-
-        let urlString = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
-            + "?TrustedClientToken=\(trustedClientToken)"
-            + "&ConnectionId=\(connectionId)"
-            + "&Sec-MS-GEC=\(secMsGec)"
-            + "&Sec-MS-GEC-Version=\(secMsGecVersion)"
-
-        guard let url = URL(string: urlString) else {
-            throw TTSError.invalidURL
-        }
-
-        var request = URLRequest(url: url)
-        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
-        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
-        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
-        request.setValue(connectionId, forHTTPHeaderField: "X-ConnectionId")
-        request.setValue("MUID=\(muid)", forHTTPHeaderField: "Cookie")
-
-        let socket = taskFactory.makeTask(for: request)
-        socket.resume()
-
-        return try await withTaskCancellationHandler {
-            defer { socket.cancel(with: .normalClosure, reason: nil) }
-            return try await raceAudioAgainstTimeout(
-                socket: socket,
-                text: text,
-                language: language,
-                useAmericanAccent: useAmericanAccent
-            )
-        } onCancel: {
-            socket.cancel(with: .goingAway, reason: nil)
-        }
-    }
-
-    private func raceAudioAgainstTimeout(
-        socket: any TTSWebSocketTasking,
-        text: String,
-        language: String?,
-        useAmericanAccent: Bool
-    ) async throws -> Data {
-        try await withThrowingTaskGroup(of: Data.self) { group in
-            group.addTask {
-                try await socket.send(.string(self.createConfigMessage()))
-                self.logger.debug("📤 Config sent")
-
-                let voiceName = Self.getVoiceName(
-                    language: language,
-                    useAmericanAccent: useAmericanAccent
-                )
-                let ssml = Self.generateSSML(text: text, voiceName: voiceName)
-                try await socket.send(.string(self.createSSMLMessage(ssml: ssml)))
-                self.logger.debug("📤 SSML sent")
-
-                self.logger.info("⏳ Receiving audio frames...")
-                return try await self.receiveAudio(socket)
-            }
-
-            group.addTask {
-                try await Task.sleep(nanoseconds: self.timeoutNanoseconds)
-                self.logger.error("⏰ Edge TTS timed out")
-                // Closing the socket before throwing is what unblocks a pending receive.
-                socket.cancel(with: .goingAway, reason: nil)
-                throw TTSError.networkError(URLError(.timedOut))
-            }
-
-            do {
-                guard let result = try await group.next() else {
-                    throw TTSError.invalidResponse
-                }
-                group.cancelAll()
-                return result
-            } catch {
-                socket.cancel(with: .goingAway, reason: nil)
-                group.cancelAll()
-                throw error
-            }
-        }
-    }
-
-    // MARK: - Sec-MS-GEC Token
-
-    /// Generate Sec-MS-GEC DRM token (SHA-256 of Windows epoch ticks + client token).
-    private func generateSecMsGec() -> String {
-        let unixTime = Int64(Date().timeIntervalSince1970)
-        let windowsEpochOffset: Int64 = 11644473600
-        let roundedSeconds = ((unixTime + windowsEpochOffset) / 300) * 300
-        let ticks = roundedSeconds * 10_000_000
-        let input = "\(ticks)\(trustedClientToken)"
-        let hash = SHA256.hash(data: Data(input.utf8))
-        return hash.map { String(format: "%02X", $0) }.joined()
-    }
-
-    /// Generate random 32-char uppercase hex MUID cookie value.
-    private func generateMUID() -> String {
-        (0..<16).map { _ in String(format: "%02X", UInt8.random(in: 0...255)) }.joined()
-    }
-
-    // MARK: - Audio Reception
-
-    private func receiveAudio(_ task: any TTSWebSocketTasking) async throws -> Data {
-        var audioData = Data()
-        var msgCount = 0
-
-        receiveLoop: while true {
-            let message = try await task.receive()
-            msgCount += 1
-
-            switch message {
-            case .data(let payload):
-                guard payload.count >= 2 else { continue receiveLoop }
-                let hdrLen = (Int(payload[0]) << 8) | Int(payload[1])
-                let hdrEnd = 2 + hdrLen
-                guard hdrEnd <= payload.count,
-                      let hdr = String(data: payload[2..<hdrEnd], encoding: .utf8)
-                else { continue receiveLoop }
-
-                if hdr.contains("Path:audio"), hdrEnd < payload.count {
-                    audioData.append(contentsOf: payload[hdrEnd...])
-                    logger.debug("🎵 chunk \(payload.count - hdrEnd)B  total \(audioData.count)B")
-                } else if hdr.contains("Path:turn.end") {
-                    logger.info("✅ turn.end after \(msgCount) msgs")
-                    break receiveLoop
-                }
-
-                if audioData.count > 10_000_000 {
-                    logger.warning("⚠️ >10 MB, stopping")
-                    break receiveLoop
-                }
-
-            case .string(let text):
-                logger.debug("📨 text \(msgCount): \(text.prefix(80))")
-                if text.contains("Path:turn.end") {
-                    logger.info("✅ turn.end (text) after \(msgCount) msgs")
-                    break receiveLoop
-                }
-
-            @unknown default:
-                break
-            }
-        }
-
-        logger.info("📊 total audio: \(audioData.count) bytes")
-        guard !audioData.isEmpty else {
-            logger.error("❌ No audio received")
-            throw TTSError.invalidResponse
-        }
-        return audioData
-    }
-
-    // MARK: - Protocol Message Builders
-
-    private func createConfigMessage() -> String {
-        let config: [String: Any] = [
-            "context": [
-                "synthesis": [
-                    "audio": [
-                        "metadataoptions": [
-                            "sentenceBoundaryEnabled": "false",
-                            "wordBoundaryEnabled": "false",
-                        ],
-                        "outputFormat": "audio-24khz-48kbitrate-mono-mp3",
-                    ],
-                ],
-            ],
-        ]
-        // Build the JSON safely. The payload is a static literal dictionary, so
-        // serialization is expected to succeed, but we avoid `try!`/`!` so that
-        // an unexpected failure can't crash the entire app process.
-        let json: String
-        if let data = try? JSONSerialization.data(withJSONObject: config),
-           let string = String(data: data, encoding: .utf8) {
-            json = string
-        } else {
-            logger.error("Failed to serialize TTS config payload; falling back to empty config")
-            json = "{}"
-        }
-        return "X-Timestamp:\(Self.getTimestamp())\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n\(json)"
-    }
-
-    private func createSSMLMessage(ssml: String) -> String {
-        let requestId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        return "X-Timestamp:\(Self.getTimestamp())\r\nContent-Type:application/ssml+xml\r\nX-RequestId:\(requestId)\r\nPath:ssml\r\n\r\n\(ssml)"
-    }
-
-    private nonisolated static func generateSSML(text: String, voiceName: String) -> String {
-        let escaped = text
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-        return "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>"
-            + "<voice name='\(voiceName)'>"
-            + "<prosody pitch='+0Hz' rate='+0%' volume='+0%'>\(escaped)</prosody>"
-            + "</voice></speak>"
-    }
-
-    private nonisolated static func getVoiceName(language: String?, useAmericanAccent: Bool) -> String {
-        let voiceMap: [String: (american: String, british: String)] = [
-            "en":      ("en-US-AriaNeural", "en-GB-SoniaNeural"),
-            "zh":      ("zh-CN-XiaoxiaoNeural", "zh-CN-XiaoxiaoNeural"),
-            "zh-Hans": ("zh-CN-XiaoxiaoNeural", "zh-CN-XiaoxiaoNeural"),
-            "zh-Hant": ("zh-TW-HsiaoChenNeural", "zh-TW-HsiaoChenNeural"),
-            "ja":      ("ja-JP-NanamiNeural", "ja-JP-NanamiNeural"),
-            "ko":      ("ko-KR-SunHiNeural", "ko-KR-SunHiNeural"),
-            "fr":      ("fr-FR-DeniseNeural", "fr-FR-DeniseNeural"),
-            "de":      ("de-DE-KatjaNeural", "de-DE-KatjaNeural"),
-            "es":      ("es-ES-ElviraNeural", "es-ES-ElviraNeural"),
-            "it":      ("it-IT-ElsaNeural", "it-IT-ElsaNeural"),
-            "pt":      ("pt-BR-FranciscaNeural", "pt-BR-FranciscaNeural"),
-            "ru":      ("ru-RU-SvetlanaNeural", "ru-RU-SvetlanaNeural"),
-        ]
-        let voices = voiceMap[language ?? "en"] ?? ("en-US-AriaNeural", "en-GB-SoniaNeural")
-        return useAmericanAccent ? voices.american : voices.british
-    }
-
-    private nonisolated static func getTimestamp() -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: Date())
-    }
-}
-
-// MARK: - Bing TTS Service (Redirects to Edge)
-
-final class BingTTSService {
-    private let logger = Logger(subsystem: "com.suis.stra", category: "BingTTS")
-    private let edgeService: EdgeTTSService
-
-    init(edgeService: EdgeTTSService = EdgeTTSService()) {
-        self.edgeService = edgeService
-    }
-
-    func fetchAudio(
-        text: String,
-        language: String?,
-        useAmericanAccent: Bool = true,
-        disableCache: Bool = false
-    ) async throws -> Data {
-        logger.info("🔄 Bing TTS using Edge TTS backend")
-        return try await edgeService.fetchAudio(text: text, language: language, useAmericanAccent: useAmericanAccent)
     }
 }
 

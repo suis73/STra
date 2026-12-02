@@ -212,82 +212,6 @@ final class SpeechServiceTests: XCTestCase {
         XCTAssertTrue(output.appleTexts.isEmpty)
     }
 
-    func testCancellingEdgeFetchCancelsSocketAndUnblocksReceive() async {
-        let socket = ControlledWebSocketTask()
-        let service = EdgeTTSService(
-            taskFactory: FixedWebSocketTaskFactory(task: socket),
-            timeoutNanoseconds: 5_000_000_000
-        )
-        let task = Task {
-            try await service.fetchAudio(text: "word", language: "en")
-        }
-        await waitUntil { socket.receiveCallCount == 1 }
-
-        task.cancel()
-
-        await waitUntil { socket.cancelCallCount > 0 && socket.didUnblockReceive }
-        do {
-            _ = try await task.value
-            XCTFail("Expected Edge request cancellation")
-        } catch {
-            XCTAssertTrue(Self.isCancellation(error))
-        }
-    }
-
-    func testEdgeTimeoutCancelsSocketBeforeThrowing() async {
-        let socket = ControlledWebSocketTask()
-        let service = EdgeTTSService(
-            taskFactory: FixedWebSocketTaskFactory(task: socket),
-            timeoutNanoseconds: 5_000_000
-        )
-
-        do {
-            _ = try await service.fetchAudio(text: "word", language: "en")
-            XCTFail("Expected timeout")
-        } catch {
-            XCTAssertGreaterThan(socket.cancelCallCount, 0)
-            XCTAssertTrue(socket.didUnblockReceive)
-        }
-    }
-
-    func testStoppingBingSpeechCancelsSocketWithoutFallback() async {
-        let socket = ControlledWebSocketTask()
-        let edge = EdgeTTSService(
-            taskFactory: FixedWebSocketTaskFactory(task: socket),
-            timeoutNanoseconds: 5_000_000_000
-        )
-        let fetcher = BingFetcher(service: BingTTSService(edgeService: edge))
-        let output = SpeechAudioOutputSpy()
-        let service = SpeechService(fetcher: fetcher, output: output, debugDumper: nil)
-
-        service.speak("word", language: "en", provider: .bing)
-        await waitUntil { socket.receiveCallCount == 1 }
-        service.stopSpeaking()
-
-        await waitUntil { socket.cancelCallCount > 0 }
-        await drainMainActor()
-        XCTAssertTrue(output.appleTexts.isEmpty)
-        XCTAssertTrue(output.onlineAudio.isEmpty)
-    }
-
-    func testSuccessfulEdgeFetchClosesSocket() async throws {
-        let socket = ControlledWebSocketTask(
-            queuedMessages: [
-                .data(Self.edgeAudioFrame(Data([0x49, 0x44, 0x33, 0x01]))),
-                .string("Path:turn.end"),
-            ]
-        )
-        let service = EdgeTTSService(
-            taskFactory: FixedWebSocketTaskFactory(task: socket),
-            timeoutNanoseconds: 5_000_000_000
-        )
-
-        let data = try await service.fetchAudio(text: "word", language: "en")
-
-        XCTAssertEqual(data, Data([0x49, 0x44, 0x33, 0x01]))
-        XCTAssertGreaterThan(socket.cancelCallCount, 0)
-    }
-
     func testDebugDumpIsScheduledAfterOnlinePlay() async {
         let fetcher = ControlledTTSFetcher()
         let events = OrderedEventRecorder()
@@ -494,14 +418,6 @@ final class SpeechServiceTests: XCTestCase {
         }
     }
 
-    private nonisolated static func edgeAudioFrame(_ audio: Data) -> Data {
-        let header = Data("Path:audio\r\n".utf8)
-        var frame = Data([UInt8((header.count >> 8) & 0xFF), UInt8(header.count & 0xFF)])
-        frame.append(header)
-        frame.append(audio)
-        return frame
-    }
-
     private nonisolated static func isCancellation(_ error: Error) -> Bool {
         if error is CancellationError { return true }
         if let urlError = error as? URLError, urlError.code == .cancelled { return true }
@@ -626,30 +542,6 @@ private final class YoudaoFetcher: TTSServiceFetching {
     }
 }
 
-@MainActor
-private final class BingFetcher: TTSServiceFetching {
-    let service: BingTTSService
-
-    init(service: BingTTSService) {
-        self.service = service
-    }
-
-    func fetchAudio(
-        text: String,
-        language: String?,
-        provider: TTSProvider,
-        useAmericanAccent: Bool,
-        disableCache: Bool
-    ) async throws -> Data {
-        try await service.fetchAudio(
-            text: text,
-            language: language,
-            useAmericanAccent: useAmericanAccent,
-            disableCache: disableCache
-        )
-    }
-}
-
 private final class CancellationObservingURLProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var started = false
@@ -680,61 +572,6 @@ private final class CancellationObservingURLProtocol: URLProtocol {
 
     override func stopLoading() {
         Self.lock.withLock { Self.stopped = true }
-    }
-}
-
-private final class ControlledWebSocketTask: TTSWebSocketTasking, @unchecked Sendable {
-    private let lock = NSLock()
-    private var messages: [URLSessionWebSocketTask.Message]
-    private var receiveContinuation: CheckedContinuation<URLSessionWebSocketTask.Message, Error>?
-    private var _receiveCallCount = 0
-    private var _cancelCallCount = 0
-    private var _didUnblockReceive = false
-
-    init(queuedMessages: [URLSessionWebSocketTask.Message] = []) {
-        messages = queuedMessages
-    }
-
-    var receiveCallCount: Int { lock.withLock { _receiveCallCount } }
-    var cancelCallCount: Int { lock.withLock { _cancelCallCount } }
-    var didUnblockReceive: Bool { lock.withLock { _didUnblockReceive } }
-
-    func resume() {}
-
-    func send(_ message: URLSessionWebSocketTask.Message) async throws {}
-
-    func receive() async throws -> URLSessionWebSocketTask.Message {
-        try await withCheckedThrowingContinuation { continuation in
-            lock.withLock {
-                _receiveCallCount += 1
-                if !messages.isEmpty {
-                    continuation.resume(returning: messages.removeFirst())
-                } else {
-                    receiveContinuation = continuation
-                }
-            }
-        }
-    }
-
-    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        let continuation: CheckedContinuation<URLSessionWebSocketTask.Message, Error>? = lock.withLock {
-            _cancelCallCount += 1
-            let pending = receiveContinuation
-            receiveContinuation = nil
-            if pending != nil {
-                _didUnblockReceive = true
-            }
-            return pending
-        }
-        continuation?.resume(throwing: CancellationError())
-    }
-}
-
-private struct FixedWebSocketTaskFactory: TTSWebSocketTaskCreating {
-    let task: ControlledWebSocketTask
-
-    func makeTask(for request: URLRequest) -> any TTSWebSocketTasking {
-        task
     }
 }
 

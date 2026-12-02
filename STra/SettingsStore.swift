@@ -12,13 +12,10 @@ struct SentenceTranslationSource: Identifiable, Codable, Equatable {
     enum SourceType: String, Codable {
         case native     // macOS Translation
         case google
-        case bing
-        case youdao
         case openAI = "openai"
         case anthropic
         case gemini
         case deepSeek = "deepseek"
-        case zhipu
         case ollama
         case omlx
     }
@@ -50,7 +47,6 @@ struct LLMProviderConfiguration: Identifiable, Codable, Equatable {
     let provider: SentenceTranslationSource.SourceType
     var model: String
     var baseURL: String
-    var zhipuRegion: ZhipuAPIRegion?
 
     var id: String {
         provider.rawValue
@@ -59,16 +55,11 @@ struct LLMProviderConfiguration: Identifiable, Codable, Equatable {
     init(
         provider: SentenceTranslationSource.SourceType,
         model: String? = nil,
-        baseURL: String? = nil,
-        zhipuRegion: ZhipuAPIRegion? = nil
+        baseURL: String? = nil
     ) {
         self.provider = provider
-        let resolvedZhipuRegion = provider == .zhipu
-            ? (zhipuRegion ?? ZhipuAPIRegion.region(for: baseURL) ?? .domestic)
-            : nil
         self.model = model ?? provider.defaultLLMModel
-        self.baseURL = baseURL ?? provider.defaultLLMBaseURL(region: resolvedZhipuRegion)
-        self.zhipuRegion = resolvedZhipuRegion
+        self.baseURL = baseURL ?? provider.defaultLLMBaseURL
     }
 
     static func defaultConfiguration(
@@ -140,51 +131,12 @@ struct ImageTranslationProviderConfiguration: Identifiable, Codable, Equatable {
     }
 }
 
-enum ZhipuAPIRegion: String, CaseIterable, Codable, Equatable {
-    case domestic
-    case international
-
-    var displayName: String {
-        switch self {
-        case .domestic:
-            return String(localized: "China")
-        case .international:
-            return String(localized: "Global")
-        }
-    }
-
-    var defaultBaseURL: String {
-        switch self {
-        case .domestic:
-            return "https://open.bigmodel.cn/api/paas/v4"
-        case .international:
-            return "https://api.z.ai/api/paas/v4"
-        }
-    }
-
-    static func region(for baseURL: String?) -> ZhipuAPIRegion? {
-        guard let baseURL else { return nil }
-
-        let normalizedURL = baseURL
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        if normalizedURL.contains("api.z.ai") {
-            return .international
-        }
-        if normalizedURL.contains("open.bigmodel.cn") {
-            return .domestic
-        }
-        return nil
-    }
-}
-
 extension SentenceTranslationSource.SourceType {
     static let llmProviderTypes: [Self] = [
         .openAI,
         .anthropic,
         .gemini,
         .deepSeek,
-        .zhipu,
         .ollama,
         .omlx,
     ]
@@ -195,10 +147,6 @@ extension SentenceTranslationSource.SourceType {
             return String(localized: "Native Translation")
         case .google:
             return String(localized: "Google Translate")
-        case .bing:
-            return String(localized: "Bing Translate")
-        case .youdao:
-            return String(localized: "Youdao Translate")
         case .openAI:
             return "OpenAI"
         case .anthropic:
@@ -207,8 +155,6 @@ extension SentenceTranslationSource.SourceType {
             return "Gemini"
         case .deepSeek:
             return "DeepSeek"
-        case .zhipu:
-            return L("Zhipu")
         case .ollama:
             return "Ollama"
         case .omlx:
@@ -222,10 +168,6 @@ extension SentenceTranslationSource.SourceType {
             return String(localized: "System Translation")
         case .google:
             return String(localized: "Google web translation")
-        case .bing:
-            return String(localized: "Bing web translation")
-        case .youdao:
-            return String(localized: "Youdao web translation")
         case .openAI:
             return String(localized: "OpenAI API translation")
         case .anthropic:
@@ -234,8 +176,6 @@ extension SentenceTranslationSource.SourceType {
             return String(localized: "Gemini API translation")
         case .deepSeek:
             return String(localized: "DeepSeek API translation")
-        case .zhipu:
-            return String(localized: "Zhipu API translation")
         case .ollama:
             return String(localized: "Local Ollama translation")
         case .omlx:
@@ -249,9 +189,9 @@ extension SentenceTranslationSource.SourceType {
 
     var requiresAPIKey: Bool {
         switch self {
-        case .openAI, .anthropic, .gemini, .deepSeek, .zhipu:
+        case .openAI, .anthropic, .gemini, .deepSeek:
             return true
-        case .native, .google, .bing, .youdao, .ollama, .omlx:
+        case .native, .google, .ollama, .omlx:
             return false
         }
     }
@@ -260,7 +200,7 @@ extension SentenceTranslationSource.SourceType {
         switch self {
         case .ollama, .omlx:
             return true
-        case .native, .google, .bing, .youdao, .openAI, .anthropic, .gemini, .deepSeek, .zhipu:
+        case .native, .google, .openAI, .anthropic, .gemini, .deepSeek:
             return false
         }
     }
@@ -275,22 +215,16 @@ extension SentenceTranslationSource.SourceType {
             return "gemini-3.5-flash"
         case .deepSeek:
             return "deepseek-v4-flash"
-        case .zhipu:
-            return "glm-4.7-flash"
         case .ollama:
             return "gpt-oss:20b"
         case .omlx:
             return "qwen3.5"
-        case .native, .google, .bing, .youdao:
+        case .native, .google:
             return ""
         }
     }
 
     var defaultLLMBaseURL: String {
-        defaultLLMBaseURL(region: nil)
-    }
-
-    func defaultLLMBaseURL(region: ZhipuAPIRegion?) -> String {
         switch self {
         case .openAI:
             return "https://api.openai.com/v1"
@@ -300,13 +234,11 @@ extension SentenceTranslationSource.SourceType {
             return "https://generativelanguage.googleapis.com/v1beta"
         case .deepSeek:
             return "https://api.deepseek.com"
-        case .zhipu:
-            return (region ?? .domestic).defaultBaseURL
         case .ollama:
             return "http://localhost:11434/v1"
         case .omlx:
             return "http://localhost:8000/v1"
-        case .native, .google, .bing, .youdao:
+        case .native, .google:
             return ""
         }
     }
@@ -356,18 +288,7 @@ final class SettingsStore: ObservableObject {
     @Published var ocrPreferredLanguages: [String] {
         didSet { defaults.set(ocrPreferredLanguages, forKey: AppSettingKey.ocrPreferredLanguages) }
     }
-    @Published var dualOCREnabled: Bool {
-        didSet { defaults.set(dualOCREnabled, forKey: AppSettingKey.dualOCREnabled) }
-    }
-    @Published var ocrVisionPreference: Int {
-        didSet { defaults.set(ocrVisionPreference, forKey: AppSettingKey.ocrVisionPreference) }
-    }
-    @Published var ocrVisionValidation: Int {
-        didSet { defaults.set(ocrVisionValidation, forKey: AppSettingKey.ocrVisionValidation) }
-    }
-    var ocrTiming: OCRTiming {
-        OCRTiming(preference: ocrVisionPreference, validation: ocrVisionValidation)
-    }
+    let ocrTiming = OCRTiming()
     @Published var bidirectionalTranslationEnabled: Bool {
         didSet { defaults.set(bidirectionalTranslationEnabled, forKey: AppSettingKey.bidirectionalTranslationEnabled) }
     }
@@ -450,12 +371,8 @@ final class SettingsStore: ObservableObject {
     @Published var englishAccent: EnglishAccent {
         didSet { defaults.set(englishAccent.rawValue, forKey: AppSettingKey.englishAccent) }
     }
-    @Published var ocrSentenceTranslationEnabled: Bool {
-        didSet { defaults.set(ocrSentenceTranslationEnabled, forKey: AppSettingKey.ocrSentenceTranslationEnabled) }
-    }
-    @Published var selectedTextTranslationEnabled: Bool {
-        didSet { defaults.set(selectedTextTranslationEnabled, forKey: AppSettingKey.selectedTextTranslationEnabled) }
-    }
+    let ocrSentenceTranslationEnabled = true
+    let selectedTextTranslationEnabled = true
     @Published var selectedTextClipboardFallback: Bool {
         didSet { defaults.set(selectedTextClipboardFallback, forKey: AppSettingKey.selectedTextClipboardFallback) }
     }
@@ -537,13 +454,6 @@ final class SettingsStore: ObservableObject {
         var seenOCRLanguages = Set<String>()
         ocrPreferredLanguages = (defaults.stringArray(forKey: AppSettingKey.ocrPreferredLanguages) ?? [])
             .filter { !$0.isEmpty && seenOCRLanguages.insert($0).inserted }
-        dualOCREnabled = defaults.bool(forKey: AppSettingKey.dualOCREnabled)
-        let ocrTiming = OCRTiming(
-            preference: defaults.object(forKey: AppSettingKey.ocrVisionPreference) as? Int ?? OCRTiming.defaultPreference,
-            validation: defaults.object(forKey: AppSettingKey.ocrVisionValidation) as? Int ?? OCRTiming.defaultValidation
-        )
-        ocrVisionPreference = ocrTiming.preference
-        ocrVisionValidation = ocrTiming.validation
         bidirectionalTranslationEnabled = Self.loadBidirectionalTranslationEnabled(defaults: defaults)
         debugShowOcrRegion = debugShowOcrRegionValue ?? false
 
@@ -571,18 +481,15 @@ final class SettingsStore: ObservableObject {
 
         if hasOldTTSKey && !hasNewTTSKeys {
             // Migrate from old single ttsProvider to two separate providers
-            var oldProvider = defaults.string(forKey: AppSettingKey.ttsProvider)
-            if oldProvider == "edge" { oldProvider = "bing" }
+            let oldProvider = defaults.string(forKey: AppSettingKey.ttsProvider)
             let provider = TTSProvider(rawValue: oldProvider ?? "apple") ?? .apple
             wordTTSProvider = provider
             sentenceTTSProvider = provider
         } else {
-            var wordProviderValue = defaults.string(forKey: AppSettingKey.wordTTSProvider)
-            if wordProviderValue == "edge" { wordProviderValue = "bing" }
+            let wordProviderValue = defaults.string(forKey: AppSettingKey.wordTTSProvider)
             wordTTSProvider = TTSProvider(rawValue: wordProviderValue ?? "apple") ?? .apple
 
-            var sentenceProviderValue = defaults.string(forKey: AppSettingKey.sentenceTTSProvider)
-            if sentenceProviderValue == "edge" { sentenceProviderValue = "bing" }
+            let sentenceProviderValue = defaults.string(forKey: AppSettingKey.sentenceTTSProvider)
             sentenceTTSProvider = TTSProvider(rawValue: sentenceProviderValue ?? "apple") ?? .apple
         }
 
@@ -594,9 +501,6 @@ final class SettingsStore: ObservableObject {
         let englishAccentValue = defaults.string(forKey: AppSettingKey.englishAccent)
         englishAccent = EnglishAccent(rawValue: englishAccentValue ?? "en-US") ?? .american
 
-        let sentenceTranslationSettings = Self.loadSentenceTranslationSettings(defaults: defaults)
-        ocrSentenceTranslationEnabled = sentenceTranslationSettings.ocrSentenceTranslationEnabled
-        selectedTextTranslationEnabled = sentenceTranslationSettings.selectedTextTranslationEnabled
         let clipboardFallbackValue = defaults.object(forKey: AppSettingKey.selectedTextClipboardFallback) as? Bool
         selectedTextClipboardFallback = clipboardFallbackValue ?? true
         let hideOriginalTextValue = defaults.object(forKey: AppSettingKey.hideOriginalTextInSentenceOverlay) as? Bool
@@ -640,8 +544,6 @@ final class SettingsStore: ObservableObject {
         defaults.set(sentenceTTSProvider.rawValue, forKey: AppSettingKey.sentenceTTSProvider)
         defaults.set(appLanguage.rawValue, forKey: AppSettingKey.appLanguage)
         defaults.set(englishAccent.rawValue, forKey: AppSettingKey.englishAccent)
-        defaults.set(ocrSentenceTranslationEnabled, forKey: AppSettingKey.ocrSentenceTranslationEnabled)
-        defaults.set(selectedTextTranslationEnabled, forKey: AppSettingKey.selectedTextTranslationEnabled)
         defaults.set(selectedTextClipboardFallback, forKey: AppSettingKey.selectedTextClipboardFallback)
         defaults.set(hideOriginalTextInSentenceOverlay, forKey: AppSettingKey.hideOriginalTextInSentenceOverlay)
         defaults.set(
@@ -740,35 +642,6 @@ final class SettingsStore: ObservableObject {
         ]
     }
 
-    static func loadSentenceTranslationSettings(
-        defaults: UserDefaults
-    ) -> (ocrSentenceTranslationEnabled: Bool, selectedTextTranslationEnabled: Bool) {
-        let ocrSentenceTranslationEnabledValue = defaults.object(
-            forKey: AppSettingKey.ocrSentenceTranslationEnabled
-        ) as? Bool
-        let legacySentenceTranslationEnabledValue = defaults.object(
-            forKey: AppSettingKey.legacySentenceTranslationEnabled
-        ) as? Bool
-        let resolvedOcrSentenceTranslationEnabled = ocrSentenceTranslationEnabledValue
-            ?? legacySentenceTranslationEnabledValue
-            ?? true
-        let selectedTextTranslationEnabled = defaults.object(
-            forKey: AppSettingKey.selectedTextTranslationEnabled
-        ) as? Bool ?? true
-
-        if ocrSentenceTranslationEnabledValue == nil {
-            defaults.set(
-                resolvedOcrSentenceTranslationEnabled,
-                forKey: AppSettingKey.ocrSentenceTranslationEnabled
-            )
-        }
-
-        return (
-            ocrSentenceTranslationEnabled: resolvedOcrSentenceTranslationEnabled,
-            selectedTextTranslationEnabled: selectedTextTranslationEnabled
-        )
-    }
-
     static func loadBidirectionalTranslationEnabled(defaults: UserDefaults) -> Bool {
         defaults.object(forKey: AppSettingKey.bidirectionalTranslationEnabled) as? Bool ?? true
     }
@@ -813,10 +686,20 @@ final class SettingsStore: ObservableObject {
         Self.persistImageTranslationProviderConfigurations(imageTranslationProviderConfigurations, defaults: defaults)
     }
 
+    // Decode stored provider names as strings so retired services do not reset the remaining settings.
+    private struct StoredSentenceTranslationSource: Decodable {
+        let id: UUID
+        let type: String
+        let isEnabled: Bool
+    }
+
     private static func loadOrMigrateSentenceTranslationSources(defaults: UserDefaults) -> [SentenceTranslationSource] {
-        // Try to load existing sources
         if let data = defaults.data(forKey: sentenceTranslationSourcesKey),
-           let sources = try? JSONDecoder().decode([SentenceTranslationSource].self, from: data) {
+           let stored = try? JSONDecoder().decode([StoredSentenceTranslationSource].self, from: data) {
+            let sources = stored.compactMap { source -> SentenceTranslationSource? in
+                guard let type = SentenceTranslationSource.SourceType(rawValue: source.type) else { return nil }
+                return SentenceTranslationSource(id: source.id, type: type, isEnabled: source.isEnabled)
+            }
             let migrated = migrateSentenceTranslationSources(sources)
             persistSentenceTranslationSources(migrated, defaults: defaults)
             return migrated
@@ -865,27 +748,21 @@ final class SettingsStore: ObservableObject {
             return [
                 (.native, true),
                 (.google, false),
-                (.bing, false),
-                (.youdao, false),
                 (.openAI, false),
                 (.anthropic, false),
                 (.gemini, false),
                 (.deepSeek, false),
-                (.zhipu, false),
                 (.ollama, false),
                 (.omlx, false),
             ]
         } else {
             return [
                 (.native, false),
-                (.google, false),
-                (.bing, false),
-                (.youdao, true),
+                (.google, true),
                 (.openAI, false),
                 (.anthropic, false),
                 (.gemini, false),
                 (.deepSeek, false),
-                (.zhipu, false),
                 (.ollama, false),
                 (.omlx, false),
             ]
@@ -910,11 +787,21 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    private struct StoredLLMProviderConfiguration: Decodable {
+        let provider: String
+        let model: String
+        let baseURL: String
+    }
+
     private static func loadOrMigrateLLMProviderConfigurations(
         defaults: UserDefaults
     ) -> [LLMProviderConfiguration] {
         if let data = defaults.data(forKey: llmProviderConfigurationsKey),
-           let configurations = try? JSONDecoder().decode([LLMProviderConfiguration].self, from: data) {
+           let stored = try? JSONDecoder().decode([StoredLLMProviderConfiguration].self, from: data) {
+            let configurations = stored.compactMap { configuration -> LLMProviderConfiguration? in
+                guard let provider = SentenceTranslationSource.SourceType(rawValue: configuration.provider) else { return nil }
+                return LLMProviderConfiguration(provider: provider, model: configuration.model, baseURL: configuration.baseURL)
+            }
             let migrated = migrateLLMProviderConfigurations(configurations)
             persistLLMProviderConfigurations(migrated, defaults: defaults)
             return migrated
@@ -936,9 +823,6 @@ final class SettingsStore: ObservableObject {
                 $0.provider == provider && !seenTypes.contains($0.provider)
             }
             let configuration = existing ?? LLMProviderConfiguration.defaultConfiguration(for: provider)
-            let zhipuRegion = provider == .zhipu
-                ? (configuration.zhipuRegion ?? ZhipuAPIRegion.region(for: configuration.baseURL) ?? .domestic)
-                : nil
             result.append(
                 LLMProviderConfiguration(
                     provider: provider,
@@ -946,9 +830,8 @@ final class SettingsStore: ObservableObject {
                         ? provider.defaultLLMModel
                         : configuration.model,
                     baseURL: configuration.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? provider.defaultLLMBaseURL(region: zhipuRegion)
-                        : configuration.baseURL,
-                    zhipuRegion: zhipuRegion
+                        ? provider.defaultLLMBaseURL
+                        : configuration.baseURL
                 )
             )
             seenTypes.insert(provider)
@@ -977,21 +860,15 @@ final class SettingsStore: ObservableObject {
     func updateLLMProviderConfiguration(
         for provider: SentenceTranslationSource.SourceType,
         model: String,
-        baseURL: String,
-        zhipuRegion: ZhipuAPIRegion? = nil
+        baseURL: String
     ) {
         guard provider.isLLMProvider else { return }
 
         var configurations = llmProviderConfigurations
-        let currentConfiguration = llmProviderConfiguration(for: provider)
-        let resolvedZhipuRegion = provider == .zhipu
-            ? (zhipuRegion ?? currentConfiguration.zhipuRegion ?? ZhipuAPIRegion.region(for: baseURL) ?? .domestic)
-            : nil
         let configuration = LLMProviderConfiguration(
             provider: provider,
             model: model,
-            baseURL: baseURL,
-            zhipuRegion: resolvedZhipuRegion
+            baseURL: baseURL
         )
 
         if let index = configurations.firstIndex(where: { $0.provider == provider }) {
@@ -1009,8 +886,7 @@ final class SettingsStore: ObservableObject {
         updateLLMProviderConfiguration(
             for: provider,
             model: provider.defaultLLMModel,
-            baseURL: provider.defaultLLMBaseURL,
-            zhipuRegion: provider == .zhipu ? .domestic : nil
+            baseURL: provider.defaultLLMBaseURL
         )
     }
 

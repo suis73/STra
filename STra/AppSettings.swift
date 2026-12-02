@@ -38,7 +38,6 @@ enum SingleKey: String, CaseIterable, Codable {
 enum TTSProvider: String, CaseIterable, Identifiable {
     case apple = "apple"
     case youdao = "youdao"
-    case bing = "bing"
     case google = "google"
     case baidu = "baidu"
 
@@ -50,8 +49,6 @@ enum TTSProvider: String, CaseIterable, Identifiable {
             return L("Apple")
         case .youdao:
             return L("Youdao")
-        case .bing:
-            return L("Bing")
         case .google:
             return L("Google")
         case .baidu:
@@ -69,8 +66,6 @@ enum TTSProvider: String, CaseIterable, Identifiable {
             return L("System built-in, works offline")
         case .youdao:
             return L("Clear word pronunciation")
-        case .bing:
-            return L("High quality neural voice")
         case .google:
             return L("Google Translate voice")
         case .baidu:
@@ -172,9 +167,6 @@ enum AppSettingKey {
     static let sourceLanguage = "sourceLanguage"
     static let targetLanguage = "targetLanguage"
     static let ocrPreferredLanguages = "ocrPreferredLanguages"
-    static let dualOCREnabled = "dualOCREnabled"
-    static let ocrVisionPreference = "ocrVisionPreferenceMilliseconds"
-    static let ocrVisionValidation = "ocrVisionValidationMilliseconds"
     static let selectedSystemDictionaryIDs = "selectedSystemDictionaryIDs"
     static let youdaoChineseTargets = "youdaoChineseTargets"
     static let googleDictionaryTarget = "googleDictionaryTarget"
@@ -187,9 +179,6 @@ enum AppSettingKey {
     static let sentenceTTSProvider = "sentenceTTSProvider"
     static let appLanguage = "appLanguage"
     static let englishAccent = "englishAccent"
-    static let legacySentenceTranslationEnabled = "sentenceTranslationEnabled"
-    static let ocrSentenceTranslationEnabled = "ocrSentenceTranslationEnabled"
-    static let selectedTextTranslationEnabled = "selectedTextTranslationEnabled"
     static let selectedTextClipboardFallback = "selectedTextClipboardFallback"
     static let hideOriginalTextInSentenceOverlay = "hideOriginalTextInSentenceOverlay"
     static let sentenceTranslationPresentationMode = "sentenceTranslationPresentationMode"

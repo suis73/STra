@@ -45,13 +45,14 @@ final class SettingsStoreMigrationTests: XCTestCase {
         AppSettingKey.googleDictionaryTarget,
         AppSettingKey.bidirectionalTranslationEnabled,
         AppSettingKey.debugShowOcrRegion,
+        AppSettingKey.ttsProvider,
         AppSettingKey.wordTTSProvider,
         AppSettingKey.sentenceTTSProvider,
         AppSettingKey.appLanguage,
         AppSettingKey.englishAccent,
-        AppSettingKey.legacySentenceTranslationEnabled,
-        AppSettingKey.ocrSentenceTranslationEnabled,
-        AppSettingKey.selectedTextTranslationEnabled,
+        "sentenceTranslationEnabled",
+        "ocrSentenceTranslationEnabled",
+        "selectedTextTranslationEnabled",
         AppSettingKey.hideOriginalTextInSentenceOverlay,
         AppSettingKey.sentenceTranslationPresentationMode,
         AppSettingKey.imageTranslationSource,
@@ -78,6 +79,48 @@ final class SettingsStoreMigrationTests: XCTestCase {
     private func reset(_ defaults: UserDefaults) {
         for key in testKeys {
             defaults.removeObject(forKey: key)
+        }
+    }
+
+    func testRetiredPronunciationProvidersMigrateToAppleAndPersist() {
+        for retiredProvider in ["bing", "edge"] {
+            for legacy in [false, true] {
+                let defaults = makeDefaults()
+                if legacy {
+                    defaults.set(retiredProvider, forKey: AppSettingKey.ttsProvider)
+                } else {
+                    defaults.set(retiredProvider, forKey: AppSettingKey.wordTTSProvider)
+                    defaults.set(retiredProvider, forKey: AppSettingKey.sentenceTTSProvider)
+                }
+                let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+                XCTAssertEqual(settings.wordTTSProvider, .apple)
+                XCTAssertEqual(settings.sentenceTTSProvider, .apple)
+                XCTAssertEqual(defaults.string(forKey: AppSettingKey.wordTTSProvider), "apple")
+                XCTAssertEqual(defaults.string(forKey: AppSettingKey.sentenceTTSProvider), "apple")
+                let restored = SettingsStore(defaults: defaults, loginItemStatus: false)
+                XCTAssertEqual(restored.wordTTSProvider, .apple)
+                XCTAssertEqual(restored.sentenceTTSProvider, .apple)
+            }
+        }
+    }
+
+    func testRetiredPronunciationProviderDoesNotResetOtherPronunciationSettings() {
+        for remainingProvider in TTSProvider.allCases {
+            for retiredKey in [AppSettingKey.wordTTSProvider, AppSettingKey.sentenceTTSProvider] {
+                let defaults = makeDefaults()
+                defaults.set(remainingProvider.rawValue, forKey: AppSettingKey.wordTTSProvider)
+                defaults.set(remainingProvider.rawValue, forKey: AppSettingKey.sentenceTTSProvider)
+                defaults.set("bing", forKey: retiredKey)
+                defaults.set("en-GB", forKey: AppSettingKey.englishAccent)
+                defaults.set(false, forKey: AppSettingKey.playWordPronunciation)
+                defaults.set(true, forKey: AppSettingKey.playSentencePronunciation)
+                let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+                XCTAssertEqual(settings.wordTTSProvider, retiredKey == AppSettingKey.wordTTSProvider ? .apple : remainingProvider)
+                XCTAssertEqual(settings.sentenceTTSProvider, retiredKey == AppSettingKey.sentenceTTSProvider ? .apple : remainingProvider)
+                XCTAssertEqual(settings.englishAccent, .british)
+                XCTAssertFalse(settings.playWordPronunciation)
+                XCTAssertTrue(settings.playSentencePronunciation)
+            }
         }
     }
 
@@ -218,15 +261,13 @@ final class SettingsStoreMigrationTests: XCTestCase {
         let existing: [SentenceTranslationSource] = [
             SentenceTranslationSource(id: UUID(), type: .native, isEnabled: true),
             SentenceTranslationSource(id: UUID(), type: .google, isEnabled: true),
-            SentenceTranslationSource(id: UUID(), type: .youdao, isEnabled: false),
         ]
 
         let migrated = SettingsStore.migrateSentenceTranslationSources(existing)
 
-        XCTAssertEqual(migrated.prefix(3).map(\.type), [.native, .google, .youdao])
+        XCTAssertEqual(migrated.prefix(2).map(\.type), [.native, .google])
         XCTAssertTrue(migrated[0].isEnabled)
         XCTAssertTrue(migrated[1].isEnabled)
-        XCTAssertFalse(migrated[2].isEnabled)
         XCTAssertEqual(
             migrated.filter { $0.type.isLLMProvider }.map(\.type),
             SentenceTranslationSource.SourceType.llmProviderTypes
@@ -234,12 +275,69 @@ final class SettingsStoreMigrationTests: XCTestCase {
         XCTAssertTrue(migrated.filter { $0.type.isLLMProvider }.allSatisfy { !$0.isEnabled })
     }
 
-    func testZhipuProviderNameUsesLocalizedEnglishDisplayName() {
-        let localizationManager = LocalizationManager.shared
-        localizationManager.setLanguage(.english)
-        defer { localizationManager.setLanguage(.system) }
+    func testRetiredSentenceServicesAreRemovedWithoutResettingOtherSettings() throws {
+        let defaults = makeDefaults()
+        let googleID = UUID()
+        let openAIID = UUID()
+        let storedSources: [[String: Any]] = [
+            ["id": googleID.uuidString, "type": "google", "isEnabled": true],
+            ["id": UUID().uuidString, "type": "bing", "isEnabled": true],
+            ["id": openAIID.uuidString, "type": "openai", "isEnabled": false],
+            ["id": UUID().uuidString, "type": "youdao", "isEnabled": true],
+            ["id": UUID().uuidString, "type": "zhipu", "isEnabled": true],
+            ["id": UUID().uuidString, "type": "native", "isEnabled": false],
+        ]
+        let storedConfigurations: [[String: Any]] = [
+            ["provider": "zhipu", "model": "glm-custom", "baseURL": "https://api.z.ai/api/paas/v4", "zhipuRegion": "international"],
+            ["provider": "openai", "model": "custom-model", "baseURL": "https://proxy.example/v1"],
+        ]
+        defaults.set(try JSONSerialization.data(withJSONObject: storedSources), forKey: "sentenceTranslationSources")
+        defaults.set(try JSONSerialization.data(withJSONObject: storedConfigurations), forKey: "llmProviderConfigurations")
 
-        XCTAssertEqual(SentenceTranslationSource.SourceType.zhipu.displayName, "Zhipu")
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        let expectedTypes: [SentenceTranslationSource.SourceType] = [
+            .google, .openAI, .native, .anthropic, .gemini, .deepSeek, .ollama, .omlx,
+        ]
+        XCTAssertEqual(settings.sentenceTranslationSources.map(\.type), expectedTypes)
+        XCTAssertEqual(settings.sentenceTranslationSources[0].id, googleID)
+        XCTAssertTrue(settings.sentenceTranslationSources[0].isEnabled)
+        XCTAssertEqual(settings.sentenceTranslationSources[1].id, openAIID)
+        XCTAssertTrue(settings.sentenceTranslationSources.dropFirst().allSatisfy { !$0.isEnabled })
+        XCTAssertEqual(settings.llmProviderConfiguration(for: .openAI).model, "custom-model")
+        XCTAssertEqual(settings.llmProviderConfiguration(for: .openAI).baseURL, "https://proxy.example/v1")
+        XCTAssertEqual(settings.llmProviderConfigurations.map(\.provider), [.openAI, .anthropic, .gemini, .deepSeek, .ollama, .omlx])
+
+        let savedSources = try JSONDecoder().decode(
+            [SentenceTranslationSource].self,
+            from: XCTUnwrap(defaults.data(forKey: "sentenceTranslationSources"))
+        )
+        let savedConfigurations = try JSONDecoder().decode(
+            [LLMProviderConfiguration].self,
+            from: XCTUnwrap(defaults.data(forKey: "llmProviderConfigurations"))
+        )
+        XCTAssertEqual(savedSources, settings.sentenceTranslationSources)
+        XCTAssertEqual(savedConfigurations, settings.llmProviderConfigurations)
+        let restored = SettingsStore(defaults: defaults, loginItemStatus: false)
+        XCTAssertEqual(restored.sentenceTranslationSources, savedSources)
+        XCTAssertEqual(restored.llmProviderConfigurations, savedConfigurations)
+    }
+
+    func testOCRTimingUsesDefaultsDespiteRetiredPreferences() {
+        let defaults = makeDefaults()
+        defaults.set(false, forKey: "dualOCREnabled")
+        defaults.set(900, forKey: "ocrVisionPreferenceMilliseconds")
+        defaults.set(4_000, forKey: "ocrVisionValidationMilliseconds")
+
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        XCTAssertEqual(settings.ocrTiming.preference, 150)
+        XCTAssertEqual(settings.ocrTiming.validation, 1_000)
+    }
+
+    func testDefaultSentenceServicesExcludeRetiredProviders() {
+        let settings = SettingsStore(defaults: makeDefaults(), loginItemStatus: false)
+        XCTAssertEqual(settings.sentenceTranslationSources.map(\.type), [
+            .native, .google, .openAI, .anthropic, .gemini, .deepSeek, .ollama, .omlx,
+        ])
     }
 
     func testDefaultLLMProviderConfigurations() {
@@ -264,18 +362,6 @@ final class SettingsStoreMigrationTests: XCTestCase {
         XCTAssertEqual(
             configurations.first { $0.provider == .deepSeek }?.model,
             "deepseek-v4-flash"
-        )
-        XCTAssertEqual(
-            configurations.first { $0.provider == .zhipu }?.model,
-            "glm-4.7-flash"
-        )
-        XCTAssertEqual(
-            configurations.first { $0.provider == .zhipu }?.baseURL,
-            "https://open.bigmodel.cn/api/paas/v4"
-        )
-        XCTAssertEqual(
-            configurations.first { $0.provider == .zhipu }?.zhipuRegion,
-            .domestic
         )
         XCTAssertEqual(
             configurations.first { $0.provider == .ollama }?.baseURL,
@@ -305,60 +391,38 @@ final class SettingsStoreMigrationTests: XCTestCase {
         XCTAssertEqual(migrated.first { $0.provider == .openAI }?.model, "custom-model")
         XCTAssertEqual(migrated.first { $0.provider == .openAI }?.baseURL, "https://proxy.example/v1")
         XCTAssertEqual(migrated.first { $0.provider == .gemini }?.baseURL, "https://generativelanguage.googleapis.com/v1beta")
-        XCTAssertEqual(migrated.first { $0.provider == .zhipu }?.model, "glm-4.7-flash")
-        XCTAssertEqual(migrated.first { $0.provider == .zhipu }?.baseURL, "https://open.bigmodel.cn/api/paas/v4")
-        XCTAssertEqual(migrated.first { $0.provider == .zhipu }?.zhipuRegion, .domestic)
     }
 
-    func testZhipuConfigurationInfersInternationalRegionFromBaseURL() {
-        let existing = [
-            LLMProviderConfiguration(
-                provider: .zhipu,
-                model: "glm-custom",
-                baseURL: "https://api.z.ai/api/paas/v4"
-            ),
-        ]
-
-        let migrated = SettingsStore.migrateLLMProviderConfigurations(existing)
-        let zhipu = migrated.first { $0.provider == .zhipu }
-
-        XCTAssertEqual(zhipu?.model, "glm-custom")
-        XCTAssertEqual(zhipu?.baseURL, "https://api.z.ai/api/paas/v4")
-        XCTAssertEqual(zhipu?.zhipuRegion, .international)
-    }
-
-    func testLegacySentenceTranslationSettingMigratesToOcrSentenceToggle() {
+    func testTranslationEntrypointsIgnoreRetiredDisabledPreferences() {
         let defaults = makeDefaults()
-        defaults.set(false, forKey: AppSettingKey.legacySentenceTranslationEnabled)
-
-        let settings = SettingsStore.loadSentenceTranslationSettings(defaults: defaults)
-
-        XCTAssertFalse(settings.ocrSentenceTranslationEnabled)
-        XCTAssertEqual(
-            defaults.object(forKey: AppSettingKey.ocrSentenceTranslationEnabled) as? Bool,
-            false
-        )
-    }
-
-    func testSelectedTextTranslationDefaultsToEnabled() {
-        let defaults = makeDefaults()
-
-        let settings = SettingsStore.loadSentenceTranslationSettings(defaults: defaults)
-
-        XCTAssertTrue(settings.selectedTextTranslationEnabled)
-    }
-
-    func testOldCursorParagraphModePreservesTheDoubleTapSwitch() {
-        let defaults = makeDefaults()
+        for key in ["sentenceTranslationEnabled", "ocrSentenceTranslationEnabled", "selectedTextTranslationEnabled"] {
+            defaults.set(false, forKey: key)
+        }
         defaults.set("cursorParagraph", forKey: "doubleTapSentenceTranslationMode")
-        defaults.set(false, forKey: AppSettingKey.legacySentenceTranslationEnabled)
+        defaults.set(false, forKey: AppSettingKey.selectedTextClipboardFallback)
+        defaults.set(false, forKey: AppSettingKey.hideOriginalTextInSentenceOverlay)
 
-        let disabled = SettingsStore(defaults: defaults, loginItemStatus: false)
-        XCTAssertFalse(disabled.ocrSentenceTranslationEnabled)
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        XCTAssertTrue(settings.ocrSentenceTranslationEnabled)
+        XCTAssertTrue(settings.selectedTextTranslationEnabled)
+        XCTAssertFalse(settings.selectedTextClipboardFallback)
+        XCTAssertFalse(settings.hideOriginalTextInSentenceOverlay)
 
-        defaults.set(true, forKey: AppSettingKey.ocrSentenceTranslationEnabled)
-        let enabled = SettingsStore(defaults: defaults, loginItemStatus: false)
-        XCTAssertTrue(enabled.ocrSentenceTranslationEnabled)
+        settings.selectedTextClipboardFallback = true
+        settings.hideOriginalTextInSentenceOverlay = true
+        settings.regionHotkey = .modifier(.leftShift)
+        let restored = SettingsStore(defaults: defaults, loginItemStatus: false)
+        XCTAssertTrue(restored.ocrSentenceTranslationEnabled)
+        XCTAssertTrue(restored.selectedTextTranslationEnabled)
+        XCTAssertTrue(restored.selectedTextClipboardFallback)
+        XCTAssertTrue(restored.hideOriginalTextInSentenceOverlay)
+        XCTAssertEqual(restored.regionHotkey, .modifier(.leftShift))
+    }
+
+    func testTranslationEntrypointsAreEnabledByDefault() {
+        let settings = SettingsStore(defaults: makeDefaults(), loginItemStatus: false)
+        XCTAssertTrue(settings.ocrSentenceTranslationEnabled)
+        XCTAssertTrue(settings.selectedTextTranslationEnabled)
     }
 
     func testBidirectionalTranslationDefaultsToEnabled() {
