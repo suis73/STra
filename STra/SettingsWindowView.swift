@@ -725,7 +725,7 @@ struct GeneralTranslationLanguageRow: View {
     @State private var alertLanguageIdentifier = ""
     @State private var alertDownloadStatus = LanguagePackManager.DownloadStatus.unknown
     @State private var selectionTask: Task<Void, Never>?
-    @State private var settingsOpened: Bool?
+    @State private var settingsOpenFailed = false
 
     private let commonLanguages: [(id: String, name: String)] = [
         ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文"), ("en", "English"),
@@ -740,6 +740,12 @@ struct GeneralTranslationLanguageRow: View {
         "\(sourceLanguage)->\(targetLanguage)|\(model.settings.bidirectionalTranslationEnabled)"
     }
 
+    private var unsupportedPairs: [LookupLanguagePair] {
+        model.requiredLanguagePairsForCurrentSettings().filter {
+            !$0.isSameLanguage && pairStatus($0) == .unsupported
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             languagePicker(for: .source)
@@ -747,40 +753,29 @@ struct GeneralTranslationLanguageRow: View {
 
             Divider().opacity(0.5)
             HStack {
-                Text(L("macOS Native Translation"))
-                    .font(.system(size: 11, weight: .medium))
+                if !unsupportedPairs.isEmpty {
+                    Text(L("macOS Native Translation"))
+                        .font(.system(size: 11, weight: .medium))
+                }
                 Spacer()
                 Button(L("Manage Language Packs")) { openTranslationSettings() }
                     .buttonStyle(.link)
                     .font(.system(size: 11))
+                    .help(settingsInstructions)
             }
-            if sourceLanguage == LookupLanguagePair.automaticSourceIdentifier {
-                Text(L("Support is checked after detecting the source language"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            } else if sourceLanguage == targetLanguage {
-                Text(L("Same language: original text is shown"))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(model.requiredLanguagePairsForCurrentSettings(), id: \.key) { pair in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(verbatim: "\(languageName(for: pair.sourceIdentifier)) → \(languageName(for: pair.targetIdentifier))")
-                        Spacer()
-                        Text(pairSupportText(pair))
-                            .foregroundStyle(pairStatus(pair) == .unsupported ? Color.orange : Color.secondary)
-                    }
-                    .font(.system(size: 11))
+            ForEach(unsupportedPairs, id: \.key) { pair in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: "\(languageName(for: pair.sourceIdentifier)) → \(languageName(for: pair.targetIdentifier))")
+                    Spacer()
+                    Text(L("Translation pair unsupported"))
                 }
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
             }
-            Text(L("Menu symbols show traditional language pack downloads, not translation pair support."))
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let settingsOpened {
-                Text(settingsOpened ? settingsInstructions : L("Could not open System Settings.") + " " + settingsInstructions)
+            if settingsOpenFailed {
+                Text(L("Could not open System Settings.") + " " + settingsInstructions)
                     .font(.system(size: 11))
-                    .foregroundStyle(settingsOpened ? Color.secondary : Color.orange)
+                    .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -886,19 +881,11 @@ struct GeneralTranslationLanguageRow: View {
     }
 
     private func openTranslationSettings() {
-        settingsOpened = model.languagePackManager?.openTranslationSettings() ?? false
+        settingsOpenFailed = !(model.languagePackManager?.openTranslationSettings() ?? false)
     }
 
     private func pairStatus(_ pair: LookupLanguagePair) -> LanguageAvailability.Status? {
         model.languagePackManager?.getStatus(from: pair.sourceIdentifier, to: pair.targetIdentifier)
-    }
-
-    private func pairSupportText(_ pair: LookupLanguagePair) -> String {
-        switch pairStatus(pair) {
-        case .installed?, .supported?: return L("Translation pair supported")
-        case .unsupported?: return L("Translation pair unsupported")
-        default: return L("Checking translation support…")
-        }
     }
 
     private func languageName(for identifier: String) -> String {
