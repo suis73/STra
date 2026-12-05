@@ -477,6 +477,8 @@ final class AppModel: ObservableObject {
     private var activeLookupMode: ActiveLookupMode = .word
     private var lastAvailabilityKey: String?
     private var cachedLanguageStatuses: [String: CachedLanguageAvailabilityStatus] = [:]
+    private var languageAvailabilityRefreshTask: Task<Void, Never>?
+    private var languageAvailabilityRevision = 0
     private var paragraphTranslationTask: Task<Void, Never>?
     private var activeInPlaceImageTranslationContent: InPlaceImageTranslationContent?
 
@@ -2623,6 +2625,7 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in
                 self?.restartHotkey()
                 self?.permissions.refreshStatus()
+                self?.refreshLanguageAvailabilityAfterActivation()
             }
             .store(in: &cancellables)
 
@@ -2787,6 +2790,7 @@ final class AppModel: ObservableObject {
 
     private func handleTranslationSettingsChanged() {
         cancelActiveLookupWork()
+        languageAvailabilityRevision += 1
         lastAvailabilityKey = nil
         cachedLanguageStatuses.removeAll()
 
@@ -2796,6 +2800,26 @@ final class AppModel: ObservableObject {
 
         Task {
             await checkLanguageAvailability()
+        }
+    }
+
+    func refreshLanguageAvailabilityAfterActivation() {
+        languageAvailabilityRevision += 1
+        cachedLanguageStatuses.removeAll()
+        lastAvailabilityKey = nil
+        languageAvailabilityRefreshTask?.cancel()
+        guard #available(macOS 15.0, *), let manager = languagePackManager else { return }
+        var pairs = manager.checkedLanguagePairs
+        for pair in requiredLanguagePairsForCurrentSettings() {
+            pairs[pair.key] = pair
+        }
+        manager.invalidateStatuses()
+        languageAvailabilityRefreshTask = Task { [weak self] in
+            await manager.refreshDownloadStatuses(for: manager.downloadLanguageIdentifiers)
+            for pair in pairs.values {
+                guard let self, !Task.isCancelled else { return }
+                _ = await self.refreshLanguageAvailabilityStatus(for: pair)
+            }
         }
     }
 
@@ -2922,19 +2946,15 @@ final class AppModel: ObservableObject {
             return .installed
         }
 
-        if useCache, let cached = cachedLanguageStatuses[pair.key] {
-            return cached
+        if useCache, cachedLanguageStatuses[pair.key] == .installed {
+            return .installed
         }
 
-        let status: CachedLanguageAvailabilityStatus
         if #available(macOS 15.0, *) {
-            status = await refreshLanguageAvailabilityStatus(for: pair)
+            return await refreshLanguageAvailabilityStatus(for: pair)
         } else {
-            status = .unsupported
+            return .unsupported
         }
-
-        cachedLanguageStatuses[pair.key] = status
-        return status
     }
 
     @available(macOS 15.0, *)
@@ -3026,6 +3046,7 @@ final class AppModel: ObservableObject {
         for pair: LookupLanguagePair,
         showLoading: Bool = false
     ) async -> CachedLanguageAvailabilityStatus {
+        let revision = languageAvailabilityRevision
         if pair.isSameLanguage {
             cachedLanguageStatuses[pair.key] = .installed
             return .installed
@@ -3052,6 +3073,10 @@ final class AppModel: ObservableObject {
             status = CachedLanguageAvailabilityStatus(systemStatus)
         }
 
+        guard !Task.isCancelled else { return status }
+        guard revision == languageAvailabilityRevision else {
+            return await refreshLanguageAvailabilityStatus(for: pair, showLoading: showLoading)
+        }
         cachedLanguageStatuses[pair.key] = status
         return status
     }

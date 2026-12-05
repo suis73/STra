@@ -104,6 +104,23 @@ final class SettingsStoreMigrationTests: XCTestCase {
         }
     }
 
+    func testAutomaticSourceDefaultsAndPreservesExistingLanguagePreferences() {
+        let defaults = makeDefaults()
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        XCTAssertEqual(settings.sourceLanguage, "auto")
+        XCTAssertEqual(SettingsStore(defaults: defaults, loginItemStatus: false).sourceLanguage, "auto")
+
+        for source in ["en", "fr", "ja"] {
+            settings.sourceLanguage = source
+            settings.targetLanguage = "zh-Hant"
+            settings.bidirectionalTranslationEnabled = true
+            let restored = SettingsStore(defaults: defaults, loginItemStatus: false)
+            XCTAssertEqual(restored.sourceLanguage, source)
+            XCTAssertEqual(restored.targetLanguage, "zh-Hant")
+            XCTAssertTrue(restored.bidirectionalTranslationEnabled)
+        }
+    }
+
     func testRetiredPronunciationProviderDoesNotResetOtherPronunciationSettings() {
         for remainingProvider in TTSProvider.allCases {
             for retiredKey in [AppSettingKey.wordTTSProvider, AppSettingKey.sentenceTTSProvider] {

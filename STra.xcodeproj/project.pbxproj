@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A8F25E4929F84F5A91E51201 /* LanguagePackRefreshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F25E4929F84F5A91E51202 /* LanguagePackRefreshTests.swift */; };
 		246061597EB29A21F9316CDF /* SettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9757C4D27EFDE23144043C9 /* SettingsStoreTests.swift */; };
 		30A44B0A26B6F7D5AB8C4031 /* CaptureExclusionRegistryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A44B0926B6F7D5AB8C4031 /* CaptureExclusionRegistryTests.swift */; };
 		42600FB0442E5C482935C055 /* LookupDirectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6753B831E5133F53A37B1D3A /* LookupDirectionTests.swift */; };
@@ -38,6 +39,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A8F25E4929F84F5A91E51202 /* LanguagePackRefreshTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LanguagePackRefreshTests.swift; sourceTree = "<group>"; };
 		1BC1D9ED0A1A4609A236359B /* SelectedTextPerformanceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SelectedTextPerformanceTests.swift; sourceTree = "<group>"; };
 		30A44B0926B6F7D5AB8C4031 /* CaptureExclusionRegistryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CaptureExclusionRegistryTests.swift; sourceTree = "<group>"; };
 		423F1844E7A13D4E51660DC4 /* SmokeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
@@ -115,6 +117,7 @@
 				30A44B0926B6F7D5AB8C4031 /* CaptureExclusionRegistryTests.swift */,
 				4D1C751B70E94ABC9BCA765A /* LookupPerformanceTests.swift */,
 				1BC1D9ED0A1A4609A236359B /* SelectedTextPerformanceTests.swift */,
+				A8F25E4929F84F5A91E51202 /* LanguagePackRefreshTests.swift */,
 				423F1844E7A13D4E51660DC4 /* SmokeTests.swift */,
 				6753B831E5133F53A37B1D3A /* LookupDirectionTests.swift */,
 				9B7C1A1C4F9F4A5A9F7D0001 /* LearningServicePaginationTests.swift */,
@@ -309,6 +312,7 @@
 				30A44B0A26B6F7D5AB8C4031 /* CaptureExclusionRegistryTests.swift in Sources */,
 				ACEEECDABF8040D4B09377C9 /* LookupPerformanceTests.swift in Sources */,
 				640DFE2655144E1B8253C7CE /* SelectedTextPerformanceTests.swift in Sources */,
+				A8F25E4929F84F5A91E51201 /* LanguagePackRefreshTests.swift in Sources */,
 				4948C18D22CBE0101C82D281 /* SmokeTests.swift in Sources */,
 				42600FB0442E5C482935C055 /* LookupDirectionTests.swift in Sources */,
 				5D5A00000000000000000001 /* ImageTranslationLoadingTests.swift in Sources */,

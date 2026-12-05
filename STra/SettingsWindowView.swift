@@ -213,6 +213,7 @@ struct GeneralSettingsView: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var localizationManager = LocalizationManager.shared
     @State private var appeared = false
+    @State private var window: NSWindow?
     var hidesScrollIndicator: Bool = false
 
     private var hasAnyTranslationCapability: Bool {
@@ -310,9 +311,12 @@ struct GeneralSettingsView: View {
 
                         ToggleRow(
                             title: L("Bidirectional Translation"),
-                            subtitle: L("Automatically reverse direction when text matches the target language"),
+                            subtitle: model.settings.sourceLanguage == LookupLanguagePair.automaticSourceIdentifier
+                                ? L("Auto always translates into the target language")
+                                : L("Automatically reverse direction when text matches the target language"),
                             isOn: $model.settings.bidirectionalTranslationEnabled
                         )
+                        .disabled(model.settings.sourceLanguage == LookupLanguagePair.automaticSourceIdentifier)
                         .onChange(of: model.settings.bidirectionalTranslationEnabled) { _, _ in
                             Task { @MainActor in
                                 await refreshLanguageStatuses()
@@ -488,31 +492,6 @@ struct GeneralSettingsView: View {
                     }
 
                     Spacer()
-
-                    Button {
-                        Task { @MainActor in
-                            await model.permissions.refreshStatusAsync()
-                            if #available(macOS 15.0, *) {
-                                await refreshLanguageStatuses()
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(L("Refresh"))
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 10)
-                    .background(
-                        Capsule()
-                            .fill(.quaternary)
-                    )
-                    .contentShape(Capsule())
                 }
             }
             .padding()
@@ -524,12 +503,16 @@ struct GeneralSettingsView: View {
         }
         .scrollIndicators(hidesScrollIndicator ? .hidden : .automatic, axes: .vertical)
         .background(Color(nsColor: .windowBackgroundColor))
+        .background(SettingsWindowAccessor(window: $window))
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            guard let activatedWindow = notification.object as? NSWindow, activatedWindow === window else { return }
+            model.refreshLanguageAvailabilityAfterActivation()
+            model.permissions.refreshStatus()
+        }
         .onAppear {
+            model.refreshLanguageAvailabilityAfterActivation()
             Task { @MainActor in
                 await model.permissions.refreshStatusAsync()
-                if #available(macOS 15.0, *) {
-                    await refreshLanguageStatuses()
-                }
             }
         }
     }
@@ -739,314 +722,187 @@ struct GeneralTranslationLanguageRow: View {
     @Binding var sourceLanguage: String
     @EnvironmentObject var model: AppModel
     @State private var showingUnavailableAlert = false
-    @State private var unavailableAlertTitle = ""
-    @State private var missingLanguagesMessage = ""
-    @State private var unavailablePair: LookupLanguagePair?
-    @State private var activeLanguageStatusRefreshCount = 0
+    @State private var alertLanguageIdentifier = ""
+    @State private var alertDownloadStatus = LanguagePackManager.DownloadStatus.unknown
+    @State private var selectionTask: Task<Void, Never>?
+    @State private var settingsOpened: Bool?
 
     private let commonLanguages: [(id: String, name: String)] = [
-        ("zh-Hans", "简体中文"),
-        ("zh-Hant", "繁體中文"),
-        ("en", "English"),
-        ("ja", "日本語"),
-        ("ko", "한국어"),
-        ("fr", "Français"),
-        ("de", "Deutsch"),
-        ("es", "Español"),
-        ("it", "Italiano"),
-        ("pt", "Português"),
-        ("ru", "Русский"),
-        ("ar", "العربية"),
-        ("th", "ไทย"),
-        ("vi", "Tiếng Việt"),
+        ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文"), ("en", "English"),
+        ("ja", "日本語"), ("ko", "한국어"), ("fr", "Français"), ("de", "Deutsch"),
+        ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("ru", "Русский"),
+        ("ar", "العربية"), ("th", "ไทย"), ("vi", "Tiếng Việt"),
     ]
 
-    private enum LanguageRole {
-        case source
-        case target
+    private enum LanguageRole { case source, target }
+
+    private var probeKey: String {
+        "\(sourceLanguage)->\(targetLanguage)|\(model.settings.bidirectionalTranslationEnabled)"
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                Text(L("Sentence/Screenshot Translation Source Language"))
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(.primary)
+        VStack(alignment: .leading, spacing: 8) {
+            languagePicker(for: .source)
+            languagePicker(for: .target)
 
+            Divider().opacity(0.5)
+            HStack {
+                Text(L("macOS Native Translation"))
+                    .font(.system(size: 11, weight: .medium))
                 Spacer()
-
-                languageStatusIcon(for: .source)
-
-                Picker("", selection: $sourceLanguage) {
-                    ForEach(commonLanguages, id: \.id) { lang in
-                        Text(verbatim: languageMenuLabel(for: .source, language: lang)).tag(lang.id)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .tint(.accentColor)
+                Button(L("Manage Language Packs")) { openTranslationSettings() }
+                    .buttonStyle(.link)
+                    .font(.system(size: 11))
             }
-
-            HStack(spacing: 12) {
-                Text(L("Sentence/Screenshot Translation Target Language"))
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                languageStatusIcon(for: .target)
-
-                Picker("", selection: $targetLanguage) {
-                    ForEach(commonLanguages, id: \.id) { lang in
-                        Text(verbatim: languageMenuLabel(for: .target, language: lang)).tag(lang.id)
+            if sourceLanguage == LookupLanguagePair.automaticSourceIdentifier {
+                Text(L("Support is checked after detecting the source language"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else if sourceLanguage == targetLanguage {
+                Text(L("Same language: original text is shown"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(model.requiredLanguagePairsForCurrentSettings(), id: \.key) { pair in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(verbatim: "\(languageName(for: pair.sourceIdentifier)) → \(languageName(for: pair.targetIdentifier))")
+                        Spacer()
+                        Text(pairSupportText(pair))
+                            .foregroundStyle(pairStatus(pair) == .unsupported ? Color.orange : Color.secondary)
                     }
+                    .font(.system(size: 11))
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .tint(.accentColor)
+            }
+            Text(L("Menu symbols show traditional language pack downloads, not translation pair support."))
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let settingsOpened {
+                Text(settingsOpened ? settingsInstructions : L("Could not open System Settings.") + " " + settingsInstructions)
+                    .font(.system(size: 11))
+                    .foregroundStyle(settingsOpened ? Color.secondary : Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .onChange(of: sourceLanguage) { _, _ in
-            Task { @MainActor in
-                await refreshRequiredLanguageStatuses(showLoading: true)
+        .onChange(of: sourceLanguage) { _, _ in checkSelectedLanguage(for: .source) }
+        .onChange(of: targetLanguage) { _, _ in checkSelectedLanguage(for: .target) }
+        .task(id: probeKey) {
+            for pair in model.requiredLanguagePairsForCurrentSettings() where !pair.isSameLanguage {
+                guard !Task.isCancelled else { return }
+                _ = await model.refreshLanguageAvailabilityStatus(from: pair.sourceIdentifier, to: pair.targetIdentifier)
             }
+            guard !Task.isCancelled else { return }
+            await model.languagePackManager?.refreshDownloadStatuses(for: commonLanguages.map(\.id))
         }
-        .onChange(of: targetLanguage) { _, _ in
-            Task { @MainActor in
-                await refreshRequiredLanguageStatuses(showLoading: true)
-            }
-        }
-        .alert(unavailableAlertTitle, isPresented: $showingUnavailableAlert) {
-            if shouldOfferTranslationSettingsLink {
-                Button(L("Open Settings")) {
-                    model.languagePackManager?.openTranslationSettings()
-                }
-            }
+        .onDisappear { selectionTask?.cancel() }
+        .alert(alertDownloadStatus == .notInstalled ? L("Language Pack Required") : L("Language Pack Status"),
+               isPresented: $showingUnavailableAlert) {
+            Button(L("Open Settings")) { openTranslationSettings() }
             Button(L("Cancel"), role: .cancel) { }
         } message: {
-            Text(missingLanguagesMessage)
+            Text(alertMessage)
         }
-        .onAppear {
-            Task { @MainActor in
-                await refreshRequiredLanguageStatuses()
+    }
+
+    private func languagePicker(for role: LanguageRole) -> some View {
+        HStack(spacing: 12) {
+            Text(role == .source ? L("Source Language") : L("Target Language"))
+                .font(.system(size: 13))
+            Spacer()
+            languageStatusIcon(for: role)
+            Picker("", selection: role == .source ? $sourceLanguage : $targetLanguage) {
+                if role == .source {
+                    Text(L("Detect Automatically")).tag(LookupLanguagePair.automaticSourceIdentifier)
+                }
+                ForEach(commonLanguages, id: \.id) { language in
+                    Text(verbatim: "\(downloadStatus(language.id).symbol) \(language.name)")
+                        .tag(language.id)
+                }
             }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .tint(.accentColor)
+            .accessibilityLabel(role == .source ? L("Source Language") : L("Target Language"))
         }
-    }
-
-    private var requiredLanguagePairs: [LookupLanguagePair] {
-        model.requiredLanguagePairsForCurrentSettings()
-    }
-
-    private var languageStatusProbePairs: [LookupLanguagePair] {
-        let selectedLanguages = [sourceLanguage, targetLanguage]
-        let commonLanguageIdentifiers = commonLanguages.map(\.id)
-        let pairs = selectedLanguages.flatMap { selectedLanguage in
-            commonLanguageIdentifiers.flatMap { commonLanguage in
-                [
-                    LookupLanguagePair.fixed(
-                        sourceIdentifier: selectedLanguage,
-                        targetIdentifier: commonLanguage
-                    ),
-                    LookupLanguagePair.fixed(
-                        sourceIdentifier: commonLanguage,
-                        targetIdentifier: selectedLanguage
-                    ),
-                ]
-            }
-        }
-        var seenKeys = Set<String>()
-
-        return pairs.filter { pair in
-            guard !pair.isSameLanguage else { return false }
-            return seenKeys.insert(pair.key).inserted
-        }
-    }
-
-    private func selectedLanguageIdentifier(for role: LanguageRole) -> String {
-        switch role {
-        case .source:
-            return sourceLanguage
-        case .target:
-            return targetLanguage
-        }
-    }
-
-    private func languagePair(for role: LanguageRole, candidateIdentifier: String) -> LookupLanguagePair {
-        switch role {
-        case .source:
-            return LookupLanguagePair.fixed(
-                sourceIdentifier: candidateIdentifier,
-                targetIdentifier: targetLanguage
-            )
-        case .target:
-            return LookupLanguagePair.fixed(
-                sourceIdentifier: sourceLanguage,
-                targetIdentifier: candidateIdentifier
-            )
-        }
-    }
-
-    private func languagePackStatus(for role: LanguageRole) -> LanguageAvailability.Status? {
-        languagePackStatus(for: selectedLanguageIdentifier(for: role))
-    }
-
-    private func languagePackStatus(for languageIdentifier: String) -> LanguageAvailability.Status? {
-        if languageIdentifier == sourceLanguage && languageIdentifier == targetLanguage {
-            return .installed
-        }
-
-        let statuses = languageStatusProbePairs.compactMap { pair -> LanguageAvailability.Status? in
-            guard pair.sourceIdentifier == languageIdentifier || pair.targetIdentifier == languageIdentifier else {
-                return nil
-            }
-            return getLanguagePackStatus(for: pair)
-        }
-
-        if statuses.contains(.installed) {
-            return .installed
-        }
-        if statuses.contains(.supported) {
-            return .supported
-        }
-        if statuses.contains(.unsupported) {
-            return .unsupported
-        }
-        return nil
     }
 
     @ViewBuilder
     private func languageStatusIcon(for role: LanguageRole) -> some View {
-        let status = languagePackStatus(for: role)
-
-        if activeLanguageStatusRefreshCount > 0 {
-            ProgressView()
-                .controlSize(.small)
-                .scaleEffect(0.7)
-        } else if status == nil {
-            ProgressView()
-                .controlSize(.small)
-                .scaleEffect(0.7)
+        let identifier = role == .source ? sourceLanguage : targetLanguage
+        let status = downloadStatus(identifier)
+        if identifier == LookupLanguagePair.automaticSourceIdentifier {
+            Image(systemName: "sparkles").foregroundStyle(.secondary).help(L("Detect Automatically"))
+        } else if model.languagePackManager?.isCheckingDownloads == true {
+            ProgressView().controlSize(.small).scaleEffect(0.7)
         } else if status == .installed {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.green)
-                .help(L("Language pack installed"))
-        } else if let status {
-            Button {
-                Task { @MainActor in
-                    await refreshRequiredLanguageStatuses(showLoading: true)
-                }
-            } label: {
-                Image(systemName: status == .installed ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(status == .installed ? .green : .red)
+                .help(status.description)
+                .accessibilityLabel(status.description)
+        } else {
+            Button { checkSelectedLanguage(for: role) } label: {
+                Image(systemName: status == .notInstalled ? "xmark.circle.fill" : "questionmark.circle")
+                    .foregroundStyle(status == .notInstalled ? Color.orange : Color.secondary)
             }
             .buttonStyle(.plain)
-            .help(languagePackHelpText(for: status))
+            .help(status.description)
+            .accessibilityLabel(status.description)
         }
     }
 
-    private func refreshRequiredLanguageStatuses(showLoading: Bool = false) async {
-        let pairsToRefresh = languageStatusProbePairs
-        var requiredUnavailablePair: LookupLanguagePair?
-
-        activeLanguageStatusRefreshCount += 1
-        defer {
-            activeLanguageStatusRefreshCount = max(0, activeLanguageStatusRefreshCount - 1)
-        }
-
-        for pair in pairsToRefresh where !pair.isSameLanguage {
-            let status = await model.refreshLanguageAvailabilityStatus(
-                from: pair.sourceIdentifier,
-                to: pair.targetIdentifier,
-                showLoading: false
-            )
-            if requiredLanguagePairs.contains(where: { $0.key == pair.key }),
-               status != .installed,
-               requiredUnavailablePair == nil {
-                requiredUnavailablePair = pair
-            }
-        }
-
-        if showLoading, let unavailablePair = requiredUnavailablePair {
-            presentLanguageAvailabilityAlert(for: unavailablePair)
-        } else if requiredUnavailablePair == nil {
-            unavailablePair = nil
-        }
+    private func downloadStatus(_ identifier: String) -> LanguagePackManager.DownloadStatus {
+        model.languagePackManager?.downloadStatus(for: identifier) ?? .unknown
     }
 
-    private func getLanguagePackStatus(for pair: LookupLanguagePair) -> LanguageAvailability.Status? {
-        guard !pair.isSameLanguage else { return .installed }
-        return model.languagePackManager?.getStatus(
-            from: pair.sourceIdentifier,
-            to: pair.targetIdentifier
-        )
-    }
-
-    private func menuItemStatus(for role: LanguageRole, candidateIdentifier: String) -> LanguageAvailability.Status? {
-        let pair = languagePair(for: role, candidateIdentifier: candidateIdentifier)
-        return getLanguagePackStatus(for: pair)
-    }
-
-    private func languageMenuLabel(for role: LanguageRole, language: (id: String, name: String)) -> String {
-        if language.id == sourceLanguage && language.id == targetLanguage { return "● \(language.name)" }
-        guard let status = menuItemStatus(for: role, candidateIdentifier: language.id) else { return "⋯ \(language.name)" }
-        switch status {
-        case .installed:   return "● \(language.name)"
-        case .supported:   return "↓ \(language.name)"
-        case .unsupported: return "✗ \(language.name)"
-        @unknown default:  return "⋯ \(language.name)"
-        }
-    }
-
-    private func languageName(for id: String) -> String {
-        commonLanguages.first(where: { $0.id == id })?.name ?? id
-    }
-
-    private func languagePackHelpText(for status: LanguageAvailability.Status) -> String {
-        switch status {
-        case .installed:
-            return L("Language pack installed")
-        case .supported:
-            return L("Language pack required - click to download")
-        case .unsupported:
-            return L("Translation not supported for this language pair.")
-        @unknown default:
-            return L("Translation not supported for this language pair.")
-        }
-    }
-
-    private var shouldOfferTranslationSettingsLink: Bool {
-        guard let unavailablePair,
-              let status = getLanguagePackStatus(for: unavailablePair) else {
-            return false
-        }
-        return status == .supported
-    }
-
-    private func presentLanguageAvailabilityAlert(for pair: LookupLanguagePair) {
-        guard let status = getLanguagePackStatus(for: pair) else { return }
-
-        unavailableAlertTitle = L("Language Pack Required")
-        if status != .installed {
-            unavailablePair = pair
-            let sourceName = languageName(for: pair.sourceIdentifier)
-            let targetName = languageName(for: pair.targetIdentifier)
-
-            switch status {
-            case .installed:
-                return
-            case .supported:
-                missingLanguagesMessage = L("The language pack for \(sourceName) → \(targetName) translation is not installed. Please download the required language packs in System Settings > General > Language & Region > Translation Languages.")
-            case .unsupported:
-                missingLanguagesMessage = L("Translation not supported for this language pair.")
-            @unknown default:
-                missingLanguagesMessage = L("Translation not supported for this language pair.")
-            }
+    private func checkSelectedLanguage(for role: LanguageRole) {
+        selectionTask?.cancel()
+        showingUnavailableAlert = false
+        let identifier = role == .source ? sourceLanguage : targetLanguage
+        guard identifier != LookupLanguagePair.automaticSourceIdentifier else { return }
+        selectionTask = Task { @MainActor in
+            await model.languagePackManager?.refreshDownloadStatuses(for: commonLanguages.map(\.id))
+            guard !Task.isCancelled,
+                  identifier == (role == .source ? sourceLanguage : targetLanguage) else { return }
+            let status = downloadStatus(identifier)
+            guard status != .installed else { return }
+            alertLanguageIdentifier = identifier
+            alertDownloadStatus = status
             showingUnavailableAlert = true
         }
+    }
+
+    private var alertMessage: String {
+        let name = languageName(for: alertLanguageIdentifier)
+        let message = alertDownloadStatus == .notInstalled
+            ? L("The %@ language pack is not downloaded. This only affects traditional macOS translation models.", name)
+            : L("The download status for %@ could not be confirmed. Check the language in System Settings.", name)
+        return message + "\n\n" + settingsInstructions
+    }
+
+    private var settingsInstructions: String {
+        L("System Settings > General > Language & Region > Translation Languages. If the download screen does not appear, click Translation Languages.")
+    }
+
+    private func openTranslationSettings() {
+        settingsOpened = model.languagePackManager?.openTranslationSettings() ?? false
+    }
+
+    private func pairStatus(_ pair: LookupLanguagePair) -> LanguageAvailability.Status? {
+        model.languagePackManager?.getStatus(from: pair.sourceIdentifier, to: pair.targetIdentifier)
+    }
+
+    private func pairSupportText(_ pair: LookupLanguagePair) -> String {
+        switch pairStatus(pair) {
+        case .installed?, .supported?: return L("Translation pair supported")
+        case .unsupported?: return L("Translation pair unsupported")
+        default: return L("Checking translation support…")
+        }
+    }
+
+    private func languageName(for identifier: String) -> String {
+        commonLanguages.first(where: { $0.id == identifier })?.name ?? identifier
     }
 }
 

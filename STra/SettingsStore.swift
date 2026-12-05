@@ -448,7 +448,7 @@ final class SettingsStore: ObservableObject {
         regionHotkey = defaults.data(forKey: AppSettingKey.regionHotkey).flatMap {
             try? JSONDecoder().decode(HotkeyBinding.self, from: $0)
         }
-        sourceLanguage = defaults.string(forKey: AppSettingKey.sourceLanguage) ?? "en"
+        sourceLanguage = defaults.string(forKey: AppSettingKey.sourceLanguage) ?? LookupLanguagePair.automaticSourceIdentifier
         let defaultTarget = Self.defaultTargetLanguage()
         targetLanguage = defaults.string(forKey: AppSettingKey.targetLanguage) ?? defaultTarget
         var seenOCRLanguages = Set<String>()
