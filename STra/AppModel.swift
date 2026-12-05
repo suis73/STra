@@ -737,18 +737,12 @@ final class AppModel: ObservableObject {
         syncOverlayDismissalMonitoring()
     }
 
-    func beginParagraphOverlayDrag() {
-        guard isParagraphOverlayPresented, isParagraphOverlayPinned else { return }
+    func beginOverlayDrag() {
+        guard overlayState != .idle else { return }
         overlayWindowController.beginManualPositioning()
     }
 
-    func updateParagraphOverlayDrag(translation: CGSize) {
-        guard isParagraphOverlayPresented, isParagraphOverlayPinned else { return }
-        overlayWindowController.moveBy(translation: translation)
-    }
-
-    func endParagraphOverlayDrag() {
-        guard isParagraphOverlayPresented, isParagraphOverlayPinned else { return }
+    func endOverlayDrag() {
         overlayWindowController.endManualPositioning()
         refreshParagraphOverlayLayoutImmediately()
     }
@@ -3287,11 +3281,11 @@ final class AppModel: ObservableObject {
     }
 
     private func refreshParagraphOverlayLayout(animated: Bool) {
-        if overlayWindowController.isManualParagraphPositioningActive {
+        if overlayWindowController.isManualPositioningActive {
             return
         }
 
-        if overlayWindowController.hasManualParagraphPosition {
+        if overlayWindowController.hasManualPosition {
             overlayWindowController.refreshLayoutIfNeeded(at: overlayAnchor)
             return
         }

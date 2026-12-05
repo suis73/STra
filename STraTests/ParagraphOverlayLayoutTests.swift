@@ -4,6 +4,101 @@ import XCTest
 @testable import STra
 
 @MainActor
+final class OverlayDraggingTests: XCTestCase {
+    func testDragHandleHitTestingUsesSuperviewCoordinatesAndAcceptsFirstClick() {
+        let parent = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 500))
+        let handle = OverlayDragHandleView(frame: CGRect(x: 40, y: 300, width: 220, height: 34))
+        parent.addSubview(handle)
+        handle.update(isEnabled: true, onDragBegin: {}, onDragEnd: {})
+        XCTAssertTrue(handle.acceptsFirstMouse(for: nil))
+        XCTAssertTrue(handle.hitTest(CGPoint(x: 100, y: 310)) === handle)
+        XCTAssertNil(handle.hitTest(CGPoint(x: 10, y: 10)))
+        handle.update(isEnabled: false, onDragBegin: {}, onDragEnd: {})
+        XCTAssertNil(handle.hitTest(CGPoint(x: 100, y: 310)))
+    }
+
+    func testWordAndUnpinnedSentenceKeepDraggedPositionAcrossResultUpdates() async throws {
+        let suite = "OverlayDraggingTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        let container = try ModelContainer(for: WordRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let model = AppModel(settings: settings, modelContext: container.mainContext, startsSystemServices: false)
+        let controller = model.overlayWindowController
+        defer { controller.hide() }
+        let screen = try XCTUnwrap(NSScreen.main).visibleFrame
+        let anchor = CGPoint(x: screen.midX - 200, y: screen.midY)
+        for isSentence in [false, true] {
+            controller.hide()
+            model.overlayState = isSentence
+                ? .paragraphResult(.init(originalText: "Hello", translationState: .loading))
+                : .result(.init(word: "Hello", phonetic: nil, primaryTranslationState: .loading, usesCompactPrimaryTranslationStyle: false))
+            controller.show(at: anchor)
+            let window = try XCTUnwrap(controller.window)
+            XCTAssertTrue(window.isMovable)
+            let original = window.frame
+            let movedOrigin = CGPoint(x: original.minX + 120, y: original.minY + 40)
+            model.beginOverlayDrag()
+            XCTAssertTrue(controller.isManualPositioningActive)
+            XCTAssertFalse(model.isParagraphOverlayPinned)
+            window.setFrameOrigin(movedOrigin)
+            controller.refreshLayoutIfNeeded(at: CGPoint(x: screen.minX + 100, y: screen.minY + 100))
+            XCTAssertEqual(window.frame.origin, movedOrigin)
+            model.endOverlayDrag()
+            XCTAssertFalse(controller.isManualPositioningActive)
+            XCTAssertTrue(controller.hasManualPosition)
+            model.overlayState = isSentence
+                ? .paragraphResult(.init(originalText: "Hello", translationState: .ready("你好")))
+                : .result(.init(word: "Hello", phonetic: nil, primaryTranslationState: .ready("你好", isFallback: false), usesCompactPrimaryTranslationStyle: false))
+            controller.refreshLayoutIfNeeded(at: anchor)
+            await Task.yield()
+            XCTAssertEqual(window.frame.minX, movedOrigin.x, accuracy: 0.5)
+            XCTAssertEqual(window.frame.minY, movedOrigin.y, accuracy: 0.5)
+            XCTAssertFalse(model.isParagraphOverlayPinned)
+            XCTAssertFalse(OverlayOutsideClickDismissalPolicy.shouldDismiss(
+                mouseLocation: CGPoint(x: window.frame.midX, y: window.frame.midY),
+                tapOverlayFrame: window.frame,
+                isSentenceTranslationPresented: isSentence,
+                isParagraphOverlayPinned: false,
+                isRegionInteractionActive: false,
+                protectedFrames: []
+            ))
+            XCTAssertTrue(OverlayOutsideClickDismissalPolicy.shouldDismiss(
+                mouseLocation: CGPoint(x: original.minX + 10, y: original.midY),
+                tapOverlayFrame: window.frame,
+                isSentenceTranslationPresented: isSentence,
+                isParagraphOverlayPinned: false,
+                isRegionInteractionActive: false,
+                protectedFrames: []
+            ))
+            controller.hide()
+            XCTAssertFalse(controller.hasManualPosition)
+        }
+    }
+
+    func testInPlaceImageKeepsDraggedFrameWhenTranslationArrivesAndResetsForNextLookup() throws {
+        let controller = InPlaceImageTranslationWindowController()
+        defer { controller.hide() }
+        let sourceRect = CGRect(x: 200, y: 250, width: 300, height: 100)
+        controller.show(content: .init(state: .loading, sourceRect: sourceRect))
+        let window = try XCTUnwrap(controller.window)
+        XCTAssertTrue(window.isMovable)
+        XCTAssertFalse(window.ignoresMouseEvents)
+        controller.beginManualPositioning()
+        let moved = sourceRect.offsetBy(dx: 120, dy: 60)
+        window.setFrame(moved, display: true)
+        controller.show(content: .init(state: .failed("Test result"), sourceRect: sourceRect))
+        XCTAssertEqual(window.frame, moved)
+        controller.endManualPositioning()
+        controller.show(content: .init(state: .ready(Data()), sourceRect: sourceRect))
+        XCTAssertEqual(window.frame, moved)
+        controller.hide()
+        controller.show(content: .init(state: .loading, sourceRect: sourceRect))
+        XCTAssertEqual(window.frame, sourceRect)
+    }
+}
+
+@MainActor
 final class ParagraphOverlayScrollTests: XCTestCase {
     func testUnanchoredSentenceResultsStayOnScreenAndScrollToTheLastService() async throws {
         let screen = try XCTUnwrap(NSScreen.main).visibleFrame

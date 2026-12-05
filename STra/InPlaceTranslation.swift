@@ -218,6 +218,8 @@ private struct InPlaceImageTranslationLoadingView: View {
 @MainActor
 final class InPlaceImageTranslationWindowController: NSWindowController {
     private let hostingView: NSHostingView<AnyView>
+    private var manualOrigin: CGPoint?
+    private var isDragging = false
 
     init() {
         hostingView = NSHostingView(rootView: AnyView(EmptyView()))
@@ -234,7 +236,8 @@ final class InPlaceImageTranslationWindowController: NSWindowController {
         panel.hasShadow = false
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = false
+        panel.isMovable = true
         panel.isMovableByWindowBackground = false
         super.init(window: panel)
         CaptureExclusionRegistry.shared.register(panel)
@@ -247,12 +250,39 @@ final class InPlaceImageTranslationWindowController: NSWindowController {
 
     func show(content: InPlaceImageTranslationContent) {
         guard let window else { return }
-        hostingView.rootView = AnyView(InPlaceImageTranslationView(content: content))
-        window.setFrame(content.sourceRect, display: true)
+        hostingView.rootView = AnyView(
+            InPlaceImageTranslationView(content: content)
+                .overlay {
+                    OverlayDragHandle(
+                        isEnabled: true,
+                        onDragBegin: { [weak self] in self?.beginManualPositioning() },
+                        onDragEnd: { [weak self] in self?.endManualPositioning() }
+                    )
+                }
+        )
+        if !isDragging {
+            let frame = CGRect(origin: manualOrigin ?? content.sourceRect.origin, size: content.sourceRect.size)
+            window.setFrame(frame, display: true)
+        }
         window.orderFrontRegardless()
     }
 
+    func beginManualPositioning() {
+        guard let window, window.isVisible else { return }
+        isDragging = true
+        manualOrigin = window.frame.origin
+    }
+
+    func endManualPositioning() {
+        if let window, window.isVisible {
+            manualOrigin = window.frame.origin
+        }
+        isDragging = false
+    }
+
     func hide() {
+        manualOrigin = nil
+        isDragging = false
         hostingView.rootView = AnyView(EmptyView())
         window?.orderOut(nil)
     }

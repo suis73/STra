@@ -1203,11 +1203,11 @@ final class OverlayWindowController: NSWindowController {
     private let paragraphFrameAnimationDuration: TimeInterval = 0.18
     private let paragraphFrameAnimationStepNanoseconds: UInt64 = 16_666_667
 
-    var isManualParagraphPositioningActive: Bool {
+    var isManualPositioningActive: Bool {
         dragStartOrigin != nil
     }
 
-    var hasManualParagraphPosition: Bool {
+    var hasManualPosition: Bool {
         manualOrigin != nil
     }
 
@@ -1229,6 +1229,7 @@ final class OverlayWindowController: NSWindowController {
         panel.level = .screenSaver
         panel.collectionBehavior = Self.allSpacesCollectionBehavior
         panel.ignoresMouseEvents = true
+        panel.isMovable = true
         panel.isMovableByWindowBackground = false
         super.init(window: panel)
         CaptureExclusionRegistry.shared.register(panel)
@@ -1358,7 +1359,7 @@ final class OverlayWindowController: NSWindowController {
             scrollingEnabled: requiresScrolling
         )
 
-        if hasManualParagraphPosition {
+        if hasManualPosition {
             let targetFrame = measuredFrame(for: CGPoint(x: sentenceRect.midX, y: sentenceRect.midY))
             applyFrameIfNeeded(targetFrame)
             return
@@ -1409,26 +1410,6 @@ final class OverlayWindowController: NSWindowController {
         manualOrigin = window.frame.origin
     }
 
-    func moveBy(translation: CGSize) {
-        guard let window, window.isVisible else { return }
-        cancelParagraphFrameAnimation()
-
-        let baseOrigin = dragStartOrigin ?? manualOrigin ?? window.frame.origin
-        let proposedOrigin = CGPoint(
-            x: baseOrigin.x + translation.width,
-            y: baseOrigin.y - translation.height
-        )
-        let screenPoint = CGPoint(
-            x: proposedOrigin.x + window.frame.width / 2,
-            y: proposedOrigin.y + window.frame.height / 2
-        )
-        let screenFrame = visibleScreenFrame(for: screenPoint)
-        let clamped = clampedOrigin(proposedOrigin, size: window.frame.size, in: screenFrame)
-
-        manualOrigin = clamped
-        applyOriginIfNeeded(clamped)
-    }
-
     func endManualPositioning() {
         if let window, window.isVisible {
             manualOrigin = window.frame.origin
@@ -1437,7 +1418,7 @@ final class OverlayWindowController: NSWindowController {
     }
 
     func refreshLayoutIfNeeded(at anchor: CGPoint? = nil) {
-        guard let window else { return }
+        guard let window, !isManualPositioningActive else { return }
         guard window.isVisible else {
             if let anchor {
                 lastAnchor = anchor

@@ -10,8 +10,6 @@ struct OverlayView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var localizationManager = LocalizationManager.shared
-    @State private var isParagraphHeaderHovered = false
-    @State private var isParagraphHeaderDragging = false
     @State private var isParagraphOriginalEditorExpanded = false
     private let wordOverlayWidth: CGFloat = 380
     private let paragraphOverlayWidth: CGFloat = 520
@@ -63,10 +61,6 @@ struct OverlayView: View {
             isParagraphOverlayPinned: model.isParagraphOverlayPinned,
             isTapKeptOverlay: model.isTapKeptOverlayPresented
         )
-    }
-
-    private var canDragPinnedParagraphOverlay: Bool {
-        isParagraphOverlayMode && model.isParagraphOverlayPinned
     }
 
     private var isVisible: Bool {
@@ -173,7 +167,6 @@ struct OverlayView: View {
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.18 : 0.06), radius: 14, x: 0, y: 8)
         .onChange(of: isParagraphOverlayMode) { _, isParagraphMode in
             if !isParagraphMode {
-                resetParagraphHeaderInteractionState()
                 resetParagraphOriginalEditorState()
             }
         }
@@ -188,7 +181,6 @@ struct OverlayView: View {
             }
         }
         .onDisappear {
-            resetParagraphHeaderInteractionState()
             resetParagraphOriginalEditorState()
         }
     }
@@ -216,6 +208,7 @@ struct OverlayView: View {
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 18)
+        .overlay { overlayDragHandle }
     }
 
     // MARK: - Result View
@@ -822,10 +815,10 @@ struct OverlayView: View {
             .fixedSize(horizontal: true, vertical: false)
         }
         .frame(height: showsLanguageSelector ? 24 : 18)
-        .background { paragraphHeaderDragArea() }
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, showsLanguageSelector ? 4 : 6)
+        .background { overlayHeaderDragArea() }
     }
 
     @ViewBuilder
@@ -835,7 +828,7 @@ struct OverlayView: View {
         content: ParagraphOverlayContent
     ) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            paragraphHeaderDragArea(
+            overlayHeaderDragArea(
                 title: paragraphOriginalSectionTitle,
                 fillsWidth: false
             )
@@ -855,7 +848,7 @@ struct OverlayView: View {
 
             paragraphRegionSelectionButton()
 
-            paragraphHeaderDragArea()
+            overlayHeaderDragArea()
 
             paragraphOverlayControlButton()
         }
@@ -864,6 +857,7 @@ struct OverlayView: View {
         .padding(.trailing, 14)
         .padding(.top, 10)
         .padding(.bottom, 6)
+        .background { overlayHeaderDragArea() }
     }
 
     @ViewBuilder
@@ -889,16 +883,12 @@ struct OverlayView: View {
     }
 
     @ViewBuilder
-    private func paragraphHeaderDragArea(
+    private func overlayHeaderDragArea(
         title: String? = nil,
         fillsWidth: Bool = true
     ) -> some View {
         ZStack(alignment: .leading) {
-            if canDragPinnedParagraphOverlay {
-                paragraphPinnedDragHandle
-            } else {
-                Color.clear
-            }
+            overlayDragHandle
 
             if let title, !title.isEmpty {
                 Text(title)
@@ -913,18 +903,15 @@ struct OverlayView: View {
             alignment: .leading
         )
         .fixedSize(horizontal: !fillsWidth, vertical: false)
-        .allowsHitTesting(canDragPinnedParagraphOverlay)
     }
 
     @ViewBuilder
-    private var paragraphPinnedDragHandle: some View {
-        if canDragPinnedParagraphOverlay {
-            ParagraphOverlayDragHandle(
-                isEnabled: canDragPinnedParagraphOverlay,
-                onDragBegin: { model.beginParagraphOverlayDrag() },
-                onDragEnd: { model.endParagraphOverlayDrag() }
-            )
-        }
+    private var overlayDragHandle: some View {
+        OverlayDragHandle(
+            isEnabled: true,
+            onDragBegin: { model.beginOverlayDrag() },
+            onDragEnd: { model.endOverlayDrag() }
+        )
     }
 
     @ViewBuilder
@@ -1047,62 +1034,6 @@ struct OverlayView: View {
         }
 
         return SentenceTranslationSource.SourceType.native.displayName
-    }
-
-    private var paragraphHeaderDragGesture: some Gesture {
-        DragGesture(minimumDistance: 1, coordinateSpace: .global)
-            .onChanged { value in
-                guard canDragPinnedParagraphOverlay else { return }
-
-                if !isParagraphHeaderDragging {
-                    isParagraphHeaderDragging = true
-                    refreshParagraphHeaderCursor()
-                    model.beginParagraphOverlayDrag()
-                }
-
-                model.updateParagraphOverlayDrag(translation: value.translation)
-            }
-            .onEnded { _ in
-                guard isParagraphHeaderDragging else { return }
-                model.endParagraphOverlayDrag()
-                isParagraphHeaderDragging = false
-                refreshParagraphHeaderCursor()
-            }
-    }
-
-    private func updateParagraphHeaderHover(_ hovering: Bool) {
-        guard canDragPinnedParagraphOverlay else {
-            resetParagraphHeaderInteractionState()
-            return
-        }
-
-        isParagraphHeaderHovered = hovering
-        refreshParagraphHeaderCursor()
-    }
-
-    private func refreshParagraphHeaderCursor() {
-        guard canDragPinnedParagraphOverlay else {
-            NSCursor.arrow.set()
-            return
-        }
-
-        if isParagraphHeaderDragging {
-            NSCursor.closedHand.set()
-        } else if isParagraphHeaderHovered {
-            NSCursor.openHand.set()
-        } else {
-            NSCursor.arrow.set()
-        }
-    }
-
-    private func resetParagraphHeaderInteractionState() {
-        if isParagraphHeaderDragging {
-            model.endParagraphOverlayDrag()
-        }
-
-        isParagraphHeaderDragging = false
-        isParagraphHeaderHovered = false
-        NSCursor.arrow.set()
     }
 
     private func resetParagraphOriginalEditorState() {
@@ -1281,6 +1212,7 @@ struct OverlayView: View {
 
         HStack(alignment: .top, spacing: wordHeaderControlGap) {
             wordIdentityGroup(content: content, metrics: metrics)
+                .allowsHitTesting(false)
                 .frame(maxWidth: metrics.identityGroupMaxWidth, alignment: .leading)
 
             Spacer(minLength: 0)
@@ -1291,6 +1223,7 @@ struct OverlayView: View {
         .padding(.horizontal, wordHeaderHorizontalPadding)
         .padding(.top, 16)
         .padding(.bottom, 12)
+        .background { overlayHeaderDragArea() }
     }
 
     @ViewBuilder
@@ -2207,13 +2140,13 @@ private struct EditableParagraphTextView: NSViewRepresentable {
     }
 }
 
-private struct ParagraphOverlayDragHandle: NSViewRepresentable {
+struct OverlayDragHandle: NSViewRepresentable {
     let isEnabled: Bool
     let onDragBegin: () -> Void
     let onDragEnd: () -> Void
 
-    func makeNSView(context: Context) -> ParagraphOverlayDragHandleView {
-        let view = ParagraphOverlayDragHandleView(frame: .zero)
+    func makeNSView(context: Context) -> OverlayDragHandleView {
+        let view = OverlayDragHandleView(frame: .zero)
         view.update(
             isEnabled: isEnabled,
             onDragBegin: onDragBegin,
@@ -2222,7 +2155,7 @@ private struct ParagraphOverlayDragHandle: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: ParagraphOverlayDragHandleView, context: Context) {
+    func updateNSView(_ nsView: OverlayDragHandleView, context: Context) {
         nsView.update(
             isEnabled: isEnabled,
             onDragBegin: onDragBegin,
@@ -2231,7 +2164,7 @@ private struct ParagraphOverlayDragHandle: NSViewRepresentable {
     }
 }
 
-private final class ParagraphOverlayDragHandleView: NSView {
+final class OverlayDragHandleView: NSView {
     private var isEnabled = false
     private var onDragBegin: (() -> Void)?
     private var onDragEnd: (() -> Void)?
@@ -2255,7 +2188,7 @@ private final class ParagraphOverlayDragHandleView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard isEnabled else { return nil }
-        return bounds.contains(point) ? self : nil
+        return super.hitTest(point)
     }
 
     override func resetCursorRects() {
