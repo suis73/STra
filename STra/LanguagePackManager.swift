@@ -40,9 +40,7 @@ final class LanguagePackManager: ObservableObject {
     private var downloadRefreshTask: Task<Void, Never>?
     private var downloadRevision = 0
     private var statusRevision = 0
-    private let commonLanguages: [String] = [
-        "zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru", "ar", "th", "vi"
-    ]
+    private let commonLanguages = LookupLanguagePair.selectableLanguages.map(\.id)
 
     init(
         downloadStatusProvider: (@MainActor (Locale.Language, Locale.Language) async -> LanguageAvailability.Status)? = nil,

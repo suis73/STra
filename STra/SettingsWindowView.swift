@@ -727,12 +727,7 @@ struct GeneralTranslationLanguageRow: View {
     @State private var selectionTask: Task<Void, Never>?
     @State private var settingsOpenFailed = false
 
-    private let commonLanguages: [(id: String, name: String)] = [
-        ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文"), ("en", "English"),
-        ("ja", "日本語"), ("ko", "한국어"), ("fr", "Français"), ("de", "Deutsch"),
-        ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("ru", "Русский"),
-        ("ar", "العربية"), ("th", "ไทย"), ("vi", "Tiếng Việt"),
-    ]
+    private let commonLanguages = LookupLanguagePair.selectableLanguages
 
     private enum LanguageRole { case source, target }
 

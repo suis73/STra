@@ -3,6 +3,13 @@ import Foundation
 struct LookupLanguagePair: Equatable {
     static let automaticSourceIdentifier = "auto"
 
+    static let selectableLanguages: [(id: String, name: String)] = [
+        ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文"), ("en", "English"),
+        ("ja", "日本語"), ("ko", "한국어"), ("fr", "Français"), ("de", "Deutsch"),
+        ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("ru", "Русский"),
+        ("ar", "العربية"), ("th", "ไทย"), ("vi", "Tiếng Việt"),
+    ]
+
     let sourceIdentifier: String
     let targetIdentifier: String
 

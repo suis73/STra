@@ -88,13 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     // Store menu items that need state updates
-    private weak var pronunciationMenuItem: NSMenuItem?
-    private weak var wordPronunciationMenuItem: NSMenuItem?
-    private weak var sentencePronunciationMenuItem: NSMenuItem?
-    private weak var copyMenuItem: NSMenuItem?
-    private weak var copyWordMenuItem: NSMenuItem?
-    private weak var copySentenceMenuItem: NSMenuItem?
-    private weak var providerInfoMenuItem: NSMenuItem?
+    private weak var sourceLanguageMenuItem: NSMenuItem?
+    private weak var targetLanguageMenuItem: NSMenuItem?
     private weak var developerMenuItem: NSMenuItem?
     private weak var ocrDebugMenuItem: NSMenuItem?
 
@@ -134,21 +129,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             .store(in: &cancellables)
 
-        model.settings.$playWordPronunciation
-            .combineLatest(model.settings.$playSentencePronunciation)
-            .combineLatest(model.settings.$wordTTSProvider)
-            .combineLatest(model.settings.$sentenceTTSProvider)
-            .sink { [weak self] _ in
-                Task { @MainActor in
-                    self?.updateDynamicMenuItems()
-                }
-            }
-            .store(in: &cancellables)
-
         model.settings.$sourceLanguage
             .combineLatest(model.settings.$targetLanguage)
             .sink { [weak self] _, _ in
                 self?.scheduleVisibilityUpdate()
+                Task { @MainActor in
+                    self?.updateDynamicMenuItems()
+                }
             }
             .store(in: &cancellables)
 
@@ -275,77 +262,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         menu.addItem(.separator())
 
-        // Status section - toggle items with checkmarks
-        // Pronunciation submenu
-        let pronunciationSubmenu = NSMenu()
-
-        let wordPronunciationItem = NSMenuItem(
-            title: L("Word"),
-            action: #selector(toggleWordPronunciation),
-            keyEquivalent: ""
+        let sourceItem = createLanguageMenuItem(
+            title: L("Source Language"),
+            includesAutomatic: true,
+            action: #selector(selectSourceLanguage(_:))
         )
-        wordPronunciationItem.target = self
-        pronunciationSubmenu.addItem(wordPronunciationItem)
-        self.wordPronunciationMenuItem = wordPronunciationItem
+        menu.addItem(sourceItem)
+        sourceLanguageMenuItem = sourceItem
 
-        let sentencePronunciationItem = NSMenuItem(
-            title: L("Sentence"),
-            action: #selector(toggleSentencePronunciation),
-            keyEquivalent: ""
+        let targetItem = createLanguageMenuItem(
+            title: L("Target Language"),
+            includesAutomatic: false,
+            action: #selector(selectTargetLanguage(_:))
         )
-        sentencePronunciationItem.target = self
-        pronunciationSubmenu.addItem(sentencePronunciationItem)
-        self.sentencePronunciationMenuItem = sentencePronunciationItem
+        menu.addItem(targetItem)
+        targetLanguageMenuItem = targetItem
 
-        // Provider info in submenu
-        let providerItem = NSMenuItem(
-            title: "",
-            action: nil,
-            keyEquivalent: ""
-        )
-        providerItem.isEnabled = false
-        providerItem.indentationLevel = 1
-        pronunciationSubmenu.addItem(providerItem)
-        self.providerInfoMenuItem = providerItem
-
-        let pronunciationMenuItem = NSMenuItem(
-            title: L("Pronunciation"),
-            action: nil,
-            keyEquivalent: ""
-        )
-        pronunciationMenuItem.submenu = pronunciationSubmenu
-        menu.addItem(pronunciationMenuItem)
-        self.pronunciationMenuItem = pronunciationMenuItem
-
-        // Copy to Clipboard submenu
-        let copySubmenu = NSMenu()
-
-        let copyWordItem = NSMenuItem(
-            title: L("Word"),
-            action: #selector(toggleCopyWord),
-            keyEquivalent: ""
-        )
-        copyWordItem.target = self
-        copySubmenu.addItem(copyWordItem)
-        self.copyWordMenuItem = copyWordItem
-
-        let copySentenceItem = NSMenuItem(
-            title: L("Sentence"),
-            action: #selector(toggleCopySentence),
-            keyEquivalent: ""
-        )
-        copySentenceItem.target = self
-        copySubmenu.addItem(copySentenceItem)
-        self.copySentenceMenuItem = copySentenceItem
-
-        let copyMenuItem = NSMenuItem(
-            title: L("Copy to Clipboard"),
-            action: nil,
-            keyEquivalent: ""
-        )
-        copyMenuItem.submenu = copySubmenu
-        menu.addItem(copyMenuItem)
-        self.copyMenuItem = copyMenuItem
+        menu.addItem(.separator())
 
         // Actions section
         // Settings
@@ -411,32 +344,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return item
     }
 
+    @MainActor private func createLanguageMenuItem(title: String, includesAutomatic: Bool, action: Selector) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        var languages = LookupLanguagePair.selectableLanguages
+        if includesAutomatic {
+            languages.insert((LookupLanguagePair.automaticSourceIdentifier, L("Detect Automatically")), at: 0)
+        }
+        for language in languages {
+            let item = NSMenuItem(title: language.name, action: action, keyEquivalent: "")
+            item.representedObject = language.id
+            item.target = self
+            submenu.addItem(item)
+        }
+        parent.submenu = submenu
+        return parent
+    }
+
     @MainActor private func updateDynamicMenuItems() {
-        // Update pronunciation submenu item states
-        wordPronunciationMenuItem?.state = model.settings.playWordPronunciation ? .on : .off
-        sentencePronunciationMenuItem?.state = model.settings.playSentencePronunciation ? .on : .off
-
-        // Update copy submenu item states
-        copyWordMenuItem?.state = model.settings.copyWord ? .on : .off
-        copySentenceMenuItem?.state = model.settings.copySentence ? .on : .off
+        for (menuItem, selectedLanguage) in [
+            (sourceLanguageMenuItem, model.settings.sourceLanguage),
+            (targetLanguageMenuItem, model.settings.targetLanguage),
+        ] {
+            for item in menuItem?.submenu?.items ?? [] {
+                item.state = item.representedObject as? String == selectedLanguage ? .on : .off
+            }
+        }
         ocrDebugMenuItem?.state = model.settings.debugShowOcrRegion ? .on : .off
-
-        // Update provider info item to show both Word and Sentence providers
-        let wordProvider = model.settings.wordTTSProvider
-        let sentenceProvider = model.settings.sentenceTTSProvider
-        let wordName = wordProvider == .apple ? L("System") : wordProvider.displayName
-        let sentenceName = sentenceProvider == .apple ? L("System") : sentenceProvider.displayName
-        let providerTitle = "\(L("Word")): \(wordName)  ·  \(L("Sentence")): \(sentenceName)"
-
-        // Style the provider info with secondary color
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12),
-            .foregroundColor: NSColor.secondaryLabelColor
-        ]
-        providerInfoMenuItem?.attributedTitle = NSAttributedString(
-            string: providerTitle,
-            attributes: attributes
-        )
     }
 
     @MainActor private func updateMenuLanguage() {
@@ -460,20 +394,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // When statusItem.menu is set, the system handles menu display automatically
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {}
 
-    @MainActor @objc private func toggleWordPronunciation() {
-        model.settings.playWordPronunciation.toggle()
+    @MainActor @objc private func selectSourceLanguage(_ sender: NSMenuItem) {
+        guard let identifier = sender.representedObject as? String else { return }
+        model.settings.sourceLanguage = identifier
     }
 
-    @MainActor @objc private func toggleSentencePronunciation() {
-        model.settings.playSentencePronunciation.toggle()
-    }
-
-    @MainActor @objc private func toggleCopyWord() {
-        model.settings.copyWord.toggle()
-    }
-
-    @MainActor @objc private func toggleCopySentence() {
-        model.settings.copySentence.toggle()
+    @MainActor @objc private func selectTargetLanguage(_ sender: NSMenuItem) {
+        guard let identifier = sender.representedObject as? String else { return }
+        model.settings.targetLanguage = identifier
     }
 
     @MainActor @objc private func toggleOCRDebug(_ sender: NSMenuItem) {
