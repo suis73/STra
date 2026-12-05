@@ -464,7 +464,7 @@ final class AppModel: ObservableObject {
     private let onlineDictionaryService = OnlineDictionaryService()
     let systemDictionaryService = SystemDictionaryService()
     private let speechService = SpeechService()
-    private let sentenceTranslationService = SentenceTranslationService()
+    private let sentenceTranslationService: SentenceTranslationService
     private let imageTranslationService = ImageTranslationService()
     private let lookupPerformanceReporter: any LookupPerformanceReporting = LookupPerformanceReporter()
     private var cancellables = Set<AnyCancellable>()
@@ -508,7 +508,8 @@ final class AppModel: ObservableObject {
         settings: SettingsStore? = nil,
         permissions: PermissionManager? = nil,
         modelContext: ModelContext,
-        startsSystemServices: Bool = true
+        startsSystemServices: Bool = true,
+        sentenceTranslationService: SentenceTranslationService? = nil
     ) {
         let resolvedSettings = settings ?? SettingsStore()
         let resolvedPermissions = permissions ?? PermissionManager()
@@ -516,6 +517,7 @@ final class AppModel: ObservableObject {
         self.permissions = resolvedPermissions
         self.translationBridge = TranslationBridge()
         self.modelContext = modelContext
+        self.sentenceTranslationService = sentenceTranslationService ?? SentenceTranslationService()
         self.selectedTextService = SelectedTextService()
 
         // Forward SettingsStore changes to AppModel so SwiftUI redraws
@@ -1268,10 +1270,10 @@ final class AppModel: ObservableObject {
         let youdaoRoutes = settings.youdaoDictionaryRoutes(for: word, language: detectedLanguage)
         let includesFreeDictionary = settings.shouldLookupFreeDictionary(language: detectedLanguage)
         let usesSentencePair = shouldPerformLookup(for: word)
-        let languagePair = resolveLookupLanguagePair(for: word)
-        let sourceLanguage = languagePair.sourceLanguage
+        let languagePair = resolveLookupLanguagePair(for: word, detectedLanguage: detectedLanguage)
+        let sourceLanguage = languagePair.translationSource
         let targetLanguage = languagePair.targetLanguage
-        let pronunciationLanguage = detectedLanguage ?? (usesSentencePair ? languagePair.sourceIdentifier : nil)
+        let pronunciationLanguage = detectedLanguage ?? (usesSentencePair ? languagePair.knownSourceIdentifier : nil)
         let supportedDictionarySources = dictionarySources(
             includesSystem: !systemDictionaryIDs.isEmpty,
             includesYoudao: !youdaoRoutes.isEmpty,
@@ -1402,7 +1404,7 @@ final class AppModel: ObservableObject {
                 performance?.begin(.learningRecord)
                 await learningService.recordLookup(
                     word: word,
-                    sourceLanguageIdentifier: languagePair.sourceIdentifier
+                    sourceLanguageIdentifier: languagePair.knownSourceIdentifier
                 )
                 performance?.end(.learningRecord, outcome: .succeeded)
             },
@@ -1549,11 +1551,11 @@ final class AppModel: ObservableObject {
         paragraphHighlightWindowController.hide()
 
         let languagePair = resolveParagraphLanguagePair(for: snapshot.text)
-        let sourceLanguage = languagePair.sourceLanguage
+        let sourceLanguage = languagePair.translationSource
         let targetLanguage = languagePair.targetLanguage
 
         if settings.playSentencePronunciation {
-            let languageCode = sourceLanguage.languageCode?.identifier
+            let languageCode = sourceLanguage?.languageCode?.identifier
             speechService.speak(
                 snapshot.text,
                 language: languageCode,
@@ -1586,7 +1588,7 @@ final class AppModel: ObservableObject {
             bodyFontSize: 14,
             useFixedFontSize: true,
             languageOptions: languageOptions,
-            sourceLanguageIdentifier: languagePair.sourceIdentifier,
+            sourceLanguageIdentifier: languagePair.knownSourceIdentifier,
             selectedTargetLanguageIdentifier: languagePair.targetIdentifier
         )
         updateOverlay(state: .paragraphResult(initialContent), anchor: mouseLocation)
@@ -1726,13 +1728,13 @@ final class AppModel: ObservableObject {
 
         let bodyFontSize = estimatedDisplayFontSize(from: lines, in: rect)
         let languagePair = resolveParagraphLanguagePair(for: text)
-        let sourceLanguage = languagePair.sourceLanguage
+        let sourceLanguage = languagePair.translationSource
 
         let finalize: @MainActor () async -> Void = { [self] in
             if let commit, !(await commit.accepted()) { return }
             guard !Task.isCancelled, activeLookupID == lookupID else { return }
             if settings.playSentencePronunciation {
-                let languageCode = sourceLanguage.languageCode?.identifier
+                let languageCode = sourceLanguage?.languageCode?.identifier
                 speechService.speak(
                     text,
                     language: languageCode,
@@ -1765,7 +1767,7 @@ final class AppModel: ObservableObject {
             },
             bodyFontSize: bodyFontSize,
             languageOptions: languageOptions,
-            sourceLanguageIdentifier: languagePair.sourceIdentifier,
+            sourceLanguageIdentifier: languagePair.knownSourceIdentifier,
             selectedTargetLanguageIdentifier: languagePair.targetIdentifier
         )
         updateOverlay(state: .paragraphResult(initialContent), anchor: anchor)
@@ -1830,14 +1832,16 @@ final class AppModel: ObservableObject {
     private func loadPrimaryTranslationState(
         word: String,
         languagePair: LookupLanguagePair,
-        sourceLanguage: Locale.Language,
+        sourceLanguage: Locale.Language?,
         targetLanguage: Locale.Language,
         translationBridge: TranslationBridge
     ) async -> OverlayPrimaryTranslationState {
         if #available(macOS 15.0, *) {
-            let status = await languageAvailabilityStatus(for: languagePair)
-            guard status == .installed else {
-                return .failed(message(for: status))
+            if !languagePair.isAutomaticSource {
+                let status = await languageAvailabilityStatus(for: languagePair)
+                guard status == .installed else {
+                    return .failed(message(for: status))
+                }
             }
 
             do {
@@ -1953,8 +1957,10 @@ final class AppModel: ObservableObject {
         }
 
         let languagePair: LookupLanguagePair
-        if let sourceIdentifier = content.sourceLanguageIdentifier,
-           let targetIdentifier = content.selectedTargetLanguageIdentifier {
+        if settings.sourceLanguage == LookupLanguagePair.automaticSourceIdentifier {
+            languagePair = resolveParagraphLanguagePair(for: originalText)
+        } else if let sourceIdentifier = content.sourceLanguageIdentifier,
+                  let targetIdentifier = content.selectedTargetLanguageIdentifier {
             languagePair = LookupLanguagePair.fixed(
                 sourceIdentifier: sourceIdentifier,
                 targetIdentifier: targetIdentifier
@@ -2001,7 +2007,7 @@ final class AppModel: ObservableObject {
                 makeServiceTranslationResult(for: source)
             }
             content.originalText = originalText
-            content.sourceLanguageIdentifier = languagePair.sourceIdentifier
+            content.sourceLanguageIdentifier = languagePair.knownSourceIdentifier
             content.selectedTargetLanguageIdentifier = selectedTargetLanguageIdentifier
             content.languageOptions = paragraphLanguageOptions(for: languagePair)
         }
@@ -2022,7 +2028,7 @@ final class AppModel: ObservableObject {
                 let translationState = await self.loadSentenceTranslationState(
                     text: originalText,
                     languagePair: languagePair,
-                    sourceLanguage: languagePair.sourceLanguage,
+                    sourceLanguage: languagePair.translationSource,
                     targetLanguage: languagePair.targetLanguage,
                     translationBridge: self.translationBridge
                 )
@@ -2060,6 +2066,18 @@ final class AppModel: ObservableObject {
         anchor: CGPoint
     ) async {
         guard !enabledServices.isEmpty else { return }
+        let pair = LookupLanguagePair.fixed(sourceIdentifier: sourceLanguage, targetIdentifier: targetLanguage)
+        if pair.isSameLanguage {
+            for service in enabledServices {
+                updateSentenceServiceTranslationResult(
+                    sourceType: service.type, state: .ready(text), duration: 0,
+                    lookupID: lookupID, anchor: anchor
+                )
+            }
+            return
+        }
+        let googleSource = settings.sourceLanguage == LookupLanguagePair.automaticSourceIdentifier
+            ? LookupLanguagePair.automaticSourceIdentifier : sourceLanguage
 
         await withTaskGroup(of: (SentenceTranslationSource.SourceType, TranslationResultState, TimeInterval).self) { group in
             for service in enabledServices {
@@ -2092,7 +2110,7 @@ final class AppModel: ObservableObject {
                             result = try await self.sentenceTranslationService.translate(
                                 text: text,
                                 provider: service.type,
-                                sourceLanguage: sourceLanguage,
+                                sourceLanguage: googleSource,
                                 targetLanguage: targetLanguage,
                                 llmConfiguration: llmConfiguration
                             )
@@ -2166,12 +2184,17 @@ final class AppModel: ObservableObject {
         showInPlaceImageTranslation(state: initialState, rect: sourceRect)
 
         guard source.isEnabled else { return }
+        if languagePair.isSameLanguage {
+            applyInPlaceImageTranslationState(.ready(imageData), lookupID: lookupID)
+            return
+        }
 
         do {
             let result = try await imageTranslationService.translate(
                 imageData: imageData,
                 provider: source.provider,
-                sourceLanguage: languagePair.sourceIdentifier,
+                sourceLanguage: settings.sourceLanguage == LookupLanguagePair.automaticSourceIdentifier
+                    ? LookupLanguagePair.automaticSourceIdentifier : languagePair.sourceIdentifier,
                 targetLanguage: languagePair.targetIdentifier,
                 configuration: configuration
             )
@@ -2214,9 +2237,10 @@ final class AppModel: ObservableObject {
     private func resolveManualImageTranslationLanguagePair(from image: CGImage) async -> LookupLanguagePair {
         let configuredPair = configuredLanguagePair()
         let preferredLanguages = settings.ocrPreferredLanguages
-        guard settings.bidirectionalTranslationEnabled,
-              LookupLanguagePairResolver.supportsBidirectionalDetection(for: configuredPair),
-              ocrService.isPrepared(preferredLanguages: preferredLanguages) else {
+        guard configuredPair.isAutomaticSource || (
+            settings.bidirectionalTranslationEnabled
+                && LookupLanguagePairResolver.supportsBidirectionalDetection(for: configuredPair)
+        ), ocrService.isPrepared(preferredLanguages: preferredLanguages) else {
             return configuredPair
         }
 
@@ -2239,7 +2263,7 @@ final class AppModel: ObservableObject {
     private func loadSentenceTranslationState(
         text: String,
         languagePair: LookupLanguagePair,
-        sourceLanguage: Locale.Language,
+        sourceLanguage: Locale.Language?,
         targetLanguage: Locale.Language,
         translationBridge: TranslationBridge
     ) async -> ParagraphOverlayTranslationState {
@@ -2253,9 +2277,11 @@ final class AppModel: ObservableObject {
         }
 
         if #available(macOS 15.0, *) {
-            let status = await languageAvailabilityStatus(for: languagePair)
-            guard status == .installed else {
-                return .failed(message(for: status))
+            if !languagePair.isAutomaticSource {
+                let status = await languageAvailabilityStatus(for: languagePair)
+                guard status == .installed else {
+                    return .failed(message(for: status))
+                }
             }
 
             do {
@@ -2813,11 +2839,12 @@ final class AppModel: ObservableObject {
         )
     }
 
-    private func resolveLookupLanguagePair(for observedText: String) -> LookupLanguagePair {
+    private func resolveLookupLanguagePair(for observedText: String, detectedLanguage: String? = nil) -> LookupLanguagePair {
         LookupLanguagePairResolver.resolve(
             configuredPair: configuredLanguagePair(),
             observedText: observedText,
-            bidirectionalEnabled: settings.bidirectionalTranslationEnabled
+            bidirectionalEnabled: settings.bidirectionalTranslationEnabled,
+            detectedLanguage: detectedLanguage
         )
     }
 
@@ -2872,6 +2899,7 @@ final class AppModel: ObservableObject {
 
     func requiredLanguagePairsForCurrentSettings() -> [LookupLanguagePair] {
         let pair = configuredLanguagePair()
+        guard !pair.isAutomaticSource else { return [] }
         var pairs = [pair]
 
         if settings.bidirectionalTranslationEnabled,
@@ -3180,6 +3208,7 @@ final class AppModel: ObservableObject {
 
     @available(macOS 15.0, *)
     private func warmupTranslationService() {
+        guard settings.sourceLanguage != LookupLanguagePair.automaticSourceIdentifier else { return }
         Task { @MainActor in
             let sourceLanguage = Locale.Language(identifier: settings.sourceLanguage)
             let targetLanguage = Locale.Language(identifier: settings.targetLanguage)

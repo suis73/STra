@@ -1,6 +1,8 @@
 import Foundation
 
 struct LookupLanguagePair: Equatable {
+    static let automaticSourceIdentifier = "auto"
+
     let sourceIdentifier: String
     let targetIdentifier: String
 
@@ -10,6 +12,18 @@ struct LookupLanguagePair: Equatable {
 
     var sourceLanguage: Locale.Language {
         Locale.Language(identifier: sourceIdentifier)
+    }
+
+    var isAutomaticSource: Bool {
+        sourceIdentifier == Self.automaticSourceIdentifier
+    }
+
+    var knownSourceIdentifier: String? {
+        isAutomaticSource ? nil : sourceIdentifier
+    }
+
+    var translationSource: Locale.Language? {
+        knownSourceIdentifier.map { Locale.Language(identifier: $0) }
     }
 
     var targetLanguage: Locale.Language {
@@ -25,7 +39,7 @@ struct LookupLanguagePair: Equatable {
     }
 
     var isSameLanguage: Bool {
-        sourceLanguage.minimalIdentifier == targetLanguage.minimalIdentifier
+        !isAutomaticSource && sourceLanguage.minimalIdentifier == targetLanguage.minimalIdentifier
     }
 
     static func fixed(sourceIdentifier: String, targetIdentifier: String) -> LookupLanguagePair {
@@ -117,8 +131,18 @@ enum LookupLanguagePairResolver {
     static func resolve(
         configuredPair: LookupLanguagePair,
         observedText: String,
-        bidirectionalEnabled: Bool
+        bidirectionalEnabled: Bool,
+        detectedLanguage: String? = nil
     ) -> LookupLanguagePair {
+        if configuredPair.isAutomaticSource {
+            return .fixed(
+                sourceIdentifier: detectedLanguage
+                    ?? OCRWordLanguage.detectLanguage(of: observedText, context: nil)
+                    ?? LookupLanguagePair.automaticSourceIdentifier,
+                targetIdentifier: configuredPair.targetIdentifier
+            )
+        }
+
         guard bidirectionalEnabled else {
             return configuredPair
         }
@@ -159,6 +183,7 @@ enum LookupLanguagePairResolver {
         observedText: String,
         bidirectionalEnabled: Bool
     ) -> Bool {
+        guard !configuredPair.isAutomaticSource else { return true }
         guard !bidirectionalEnabled else { return true }
 
         let sourceScript = scriptFamily(for: configuredPair.sourceIdentifier)
@@ -181,6 +206,7 @@ enum LookupLanguagePairResolver {
     /// Uses `Locale.Language.script.identifier` when available, with manual
     /// fallbacks for common CJK and multi-script languages.
     static func scriptFamily(for languageIdentifier: String) -> String? {
+        guard languageIdentifier != LookupLanguagePair.automaticSourceIdentifier else { return nil }
         // Manual overrides for well-known multi-script or ambiguous languages
         if languageIdentifier.hasPrefix("zh") {
             return languageIdentifier.contains("Hant") ? "Hant" : "Hans"

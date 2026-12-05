@@ -2,6 +2,48 @@ import XCTest
 @testable import STra
 
 final class OCRTokenClassifierTests: XCTestCase {
+    @MainActor
+    func testAutomaticSourceDetectsFrenchAndKeepsTargetEvenWhenBidirectionalIsEnabled() {
+        let configured = LookupLanguagePair.fixed(sourceIdentifier: "auto", targetIdentifier: "zh-Hans")
+        let resolved = LookupLanguagePairResolver.resolve(
+            configuredPair: configured,
+            observedText: "Bonjour, je voudrais réserver une chambre pour deux personnes demain.",
+            bidirectionalEnabled: true
+        )
+        XCTAssertEqual(resolved.sourceIdentifier, "fr")
+        XCTAssertEqual(resolved.targetIdentifier, "zh-Hans")
+        XCTAssertFalse(LookupLanguagePairResolver.supportsBidirectionalDetection(for: configured))
+        XCTAssertTrue(LookupLanguagePairResolver.shouldLookup(
+            configuredPair: configured, observedText: "你好", bidirectionalEnabled: false
+        ))
+    }
+
+    @MainActor
+    func testAutomaticSourceLeavesUncertainLanguageUnknownAndDoesNotReverseTargetText() {
+        let configured = LookupLanguagePair.fixed(sourceIdentifier: "auto", targetIdentifier: "zh-Hans")
+        let unknown = LookupLanguagePairResolver.resolve(
+            configuredPair: configured, observedText: "12345!?", bidirectionalEnabled: true
+        )
+        XCTAssertNil(unknown.translationSource)
+        XCTAssertNil(unknown.knownSourceIdentifier)
+        XCTAssertFalse(unknown.isSameLanguage)
+        let same = LookupLanguagePairResolver.resolve(
+            configuredPair: configured, observedText: "这是用于测试的中文原文。", bidirectionalEnabled: true,
+            detectedLanguage: "zh-Hans"
+        )
+        XCTAssertTrue(same.isSameLanguage)
+        XCTAssertEqual(same.targetIdentifier, "zh-Hans")
+    }
+
+    @MainActor
+    func testManualSourceIsNotOverriddenByDetectedLanguage() {
+        let configured = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "zh-Hans")
+        XCTAssertEqual(LookupLanguagePairResolver.resolve(
+            configuredPair: configured, observedText: "Bonjour tout le monde", bidirectionalEnabled: false,
+            detectedLanguage: "fr"
+        ), configured)
+    }
+
     func testClassifiesEnglishToken() {
         let result = OCRTokenClassifier.classify("hello")
         XCTAssertEqual(result, .english)

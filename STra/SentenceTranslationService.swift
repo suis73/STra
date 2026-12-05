@@ -30,8 +30,11 @@ final class SentenceTranslationService {
         guard provider != .native else { return nil }
 
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedText.isEmpty, sourceLanguage != targetLanguage else {
+        guard !trimmedText.isEmpty else {
             return nil
+        }
+        if LookupLanguagePair.fixed(sourceIdentifier: sourceLanguage, targetIdentifier: targetLanguage).isSameLanguage {
+            return trimmedText
         }
 
         do {
@@ -89,8 +92,11 @@ final class SentenceTranslationService {
         }
 
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedText.isEmpty, sourceLanguage != targetLanguage else {
+        guard !trimmedText.isEmpty else {
             return nil
+        }
+        if LookupLanguagePair.fixed(sourceIdentifier: sourceLanguage, targetIdentifier: targetLanguage).isSameLanguage {
+            return trimmedText
         }
 
         do {
@@ -863,7 +869,9 @@ final class SentenceTranslationService {
         let delimiterID = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let beginDelimiter = "<STra_TRANSLATION_TEXT_\(delimiterID)>"
         let endDelimiter = "</STra_TRANSLATION_TEXT_\(delimiterID)>"
-        let sourceDescription = languageDescription(for: sourceLanguage)
+        let sourceDescription = sourceLanguage == LookupLanguagePair.automaticSourceIdentifier
+            ? "an undetermined language (automatically identify the source language)"
+            : languageDescription(for: sourceLanguage)
         let targetDescription = languageDescription(for: targetLanguage)
 
         let system = """
@@ -1094,6 +1102,7 @@ enum SentenceTranslationError: Error {
     case missingConfiguration(provider: String, field: String)
     case providerRejected(provider: String, code: Int, message: String?)
     case outputLimitReached(provider: String)
+    case unsupportedImageLanguage(provider: String)
 }
 
 extension SentenceTranslationError: LocalizedError {
@@ -1105,6 +1114,8 @@ extension SentenceTranslationError: LocalizedError {
             return "The translation service returned an invalid response."
         case .outputLimitReached(let provider):
             return "\(provider): \(String(localized: "The model reached its output limit before finishing the translation. Please try again."))"
+        case .unsupportedImageLanguage(let provider):
+            return "\(provider): \(String(localized: "Unsupported image translation language"))"
         case .missingConfiguration(let provider, let field):
             return "\(provider) requires \(field)."
         case .providerRejected(let provider, let code, let message):
@@ -1693,6 +1704,7 @@ final class ImageTranslationService {
 
         return try await translateBaiduImageV2(
             imageData: imageData,
+            sourceLanguage: sourceLanguage,
             targetLanguage: targetLanguage,
             configuration: configuration,
             appID: appID
@@ -1701,6 +1713,7 @@ final class ImageTranslationService {
 
     private func translateBaiduImageV2(
         imageData: Data,
+        sourceLanguage: String,
         targetLanguage: String,
         configuration: ImageTranslationProviderConfiguration,
         appID: String
@@ -1711,8 +1724,9 @@ final class ImageTranslationService {
             throw SentenceTranslationError.missingConfiguration(provider: ImageTranslationProvider.baidu.displayName, field: "Access Token")
         }
 
-        guard let to = baiduImageLanguageCode(for: targetLanguage, isSource: false) else {
-            throw SentenceTranslationError.invalidRequest
+        guard let from = baiduImageLanguageCode(for: sourceLanguage, isSource: true),
+              let to = baiduImageLanguageCode(for: targetLanguage, isSource: false) else {
+            throw SentenceTranslationError.unsupportedImageLanguage(provider: ImageTranslationProvider.baidu.displayName)
         }
 
         let endpoint = baiduImageV2Endpoint(from: configuration.endpoint)
@@ -1729,7 +1743,7 @@ final class ImageTranslationService {
         }
 
         let body = BaiduImageTranslationV2Request(
-            from: "auto",
+            from: from,
             to: to,
             appID: appID,
             content: imageData.base64EncodedString(),
@@ -1840,14 +1854,15 @@ final class ImageTranslationService {
             return "fra"
         case "es":
             return "spa"
-        case "ar":
-            return "ara"
-        case "vi":
-            return "vie"
-        case "pt", "ru", "de", "it", "th":
+        case "pt", "ru", "de", "it", "nl", "id", "pl", "tr", "hu":
             return languageCode.lowercased()
+        case "da": return "dan"
+        case "ms": return "may"
+        case "sv": return "swe"
+        case "ro": return "rom"
+        case "el": return "el"
         default:
-            return isSource ? "auto" : nil
+            return nil
         }
     }
 

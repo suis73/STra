@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import XCTest
 @testable import STra
 
@@ -20,6 +21,126 @@ final class SmokeTests: XCTestCase {
 }
 
 final class SentenceTranslationServiceStreamingTests: XCTestCase {
+    @MainActor
+    func testAllLLMProvidersReceiveDetectedManualAndUnknownSourcesInBothRequestModes() async throws {
+        let text = "Bonjour, je voudrais réserver une chambre pour deux personnes demain."
+        for provider in SentenceTranslationSource.SourceType.llmProviderTypes {
+            LLMProviderCredentialStore.setTestAPIKeyOverride("test-key", for: provider)
+            for streaming in [false, true] {
+                for (configuredSource, input, expectedSource) in [
+                    ("auto", text, "Source language: French (fr)"),
+                    ("en", text, "Source language: English (en)"),
+                    ("auto", "12345!?", "automatically identify the source language"),
+                ] {
+                    let pair = LookupLanguagePairResolver.resolve(
+                        configuredPair: .fixed(sourceIdentifier: configuredSource, targetIdentifier: "zh-Hans"),
+                        observedText: input, bidirectionalEnabled: true
+                    )
+                    var requests = 0
+                    MockLLMURLProtocol.requestHandler = { request in
+                        requests += 1
+                        let body = String(decoding: try request.rawBody(), as: UTF8.self)
+                        XCTAssertTrue(body.contains(expectedSource), "\(provider) streaming=\(streaming): \(body)")
+                        let response: String
+                        switch provider {
+                        case .anthropic:
+                            response = streaming
+                                ? "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"你好\"}}\n\n"
+                                : #"{"content":[{"type":"text","text":"你好"}]}"#
+                        case .gemini:
+                            let payload = #"{"candidates":[{"content":{"parts":[{"text":"你好"}]}}]}"#
+                            response = streaming ? "data: \(payload)\n\n" : payload
+                        default:
+                            response = streaming
+                                ? "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                                : #"{"choices":[{"message":{"content":"你好"},"finish_reason":"stop"}]}"#
+                        }
+                        return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                                headerFields: ["Content-Type": streaming ? "text/event-stream" : "application/json"])!, Data(response.utf8))
+                    }
+                    let service = SentenceTranslationService(session: .mockLLM)
+                    let config = LLMProviderConfiguration(provider: provider, model: "test-model", baseURL: "https://llm.example/v1")
+                    let result: String?
+                    if streaming {
+                        result = try await service.translateStreaming(
+                            text: input, provider: provider, sourceLanguage: pair.sourceIdentifier,
+                            targetLanguage: pair.targetIdentifier, llmConfiguration: config, onPartialResult: { _ in }
+                        )
+                    } else {
+                        result = try await service.translate(
+                            text: input, provider: provider, sourceLanguage: pair.sourceIdentifier,
+                            targetLanguage: pair.targetIdentifier, llmConfiguration: config
+                        )
+                    }
+                    XCTAssertEqual(result, "你好")
+                    XCTAssertEqual(requests, 1)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testSameLanguageReturnsOriginalWithoutCredentialsOrRequests() async throws {
+        MockLLMURLProtocol.requestHandler = { _ in
+            XCTFail("Same-language text must not send any request")
+            throw MockLLMURLProtocol.Error.unexpectedURL
+        }
+        let service = SentenceTranslationService(session: .mockLLM)
+        for provider in SentenceTranslationSource.SourceType.llmProviderTypes + [.google] {
+            let plain = try await service.translate(
+                text: " 原文 ", provider: provider, sourceLanguage: "zh-Hans", targetLanguage: "zh-Hans"
+            )
+            let streaming = try await service.translateStreaming(
+                text: " 原文 ", provider: provider, sourceLanguage: "zh-Hans", targetLanguage: "zh-Hans",
+                onPartialResult: { _ in XCTFail("No streaming request is needed") }
+            )
+            XCTAssertEqual(plain, "原文")
+            XCTAssertEqual(streaming, "原文")
+        }
+    }
+
+    @MainActor
+    func testAutoParagraphEditsRedetectLanguageAndSkipRequestsForTargetText() async throws {
+        let suite = "AutoParagraphTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        settings.sourceLanguage = "auto"
+        settings.targetLanguage = "zh-Hans"
+        settings.sentenceTranslationSources = [.init(id: UUID(), type: .omlx, isEnabled: true)]
+        LLMProviderCredentialStore.setTestAPIKeyOverride("test-key", for: .omlx)
+        let container = try ModelContainer(for: WordRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let model = AppModel(settings: settings, modelContext: container.mainContext, startsSystemServices: false,
+                             sentenceTranslationService: SentenceTranslationService(session: .mockLLM))
+        XCTAssertTrue(model.requiredLanguagePairsForCurrentSettings().isEmpty)
+        let french = "Bonjour, je voudrais réserver une chambre pour deux personnes demain."
+        var requests = 0
+        let sent = expectation(description: "French source sent after editing")
+        MockLLMURLProtocol.requestHandler = { request in
+            requests += 1
+            XCTAssertTrue(String(decoding: try request.rawBody(), as: UTF8.self).contains("Source language: French (fr)"))
+            sent.fulfill()
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Content-Type": "text/event-stream"])!,
+                    Data("data: {\"choices\":[{\"delta\":{\"content\":\"你好\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".utf8))
+        }
+        model.overlayState = .paragraphResult(.init(originalText: "Hello", translationState: .ready("你好"),
+                                                   sourceLanguageIdentifier: "en", selectedTargetLanguageIdentifier: "zh-Hans"))
+        model.updateParagraphOriginalText(french)
+        model.submitParagraphOriginalText()
+        await fulfillment(of: [sent], timeout: 3)
+        for _ in 0..<20 { await Task.yield() }
+        model.updateParagraphOriginalText("这是用于测试的中文原文。")
+        model.submitParagraphOriginalText()
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertEqual(requests, 1)
+        guard case .paragraphResult(let content) = model.overlayState else { return XCTFail("Expected sentence result") }
+        XCTAssertTrue(content.sourceLanguageIdentifier?.hasPrefix("zh") == true)
+        XCTAssertEqual(content.serviceResults.first?.state, .ready("这是用于测试的中文原文。"))
+        XCTAssertTrue(content.languageOptions.isEmpty)
+        XCTAssertTrue(settings.bidirectionalTranslationEnabled)
+    }
+
     override func tearDown() {
         LLMProviderCredentialStore.clearTestAPIKeyOverrides()
         MockLLMURLProtocol.requestHandler = nil
@@ -666,6 +787,34 @@ final class SentenceTranslationServiceStreamingTests: XCTestCase {
 }
 
 final class ImageTranslationServiceTests: XCTestCase {
+    @MainActor
+    func testBaiduImageHonorsManualAndAutomaticSourcesAndRejectsUnsupportedLanguages() async throws {
+        configureTemporaryBaiduSecret()
+        var fromValues: [String] = []
+        MockLLMURLProtocol.requestHandler = { request in
+            let body = try request.jsonBody()
+            fromValues.append(try XCTUnwrap(body["from"] as? String))
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Content-Type": "application/json"])!,
+                    Data(#"{"from":"en","to":"zh","src":"Hello","dst":"你好","paste_img":"aW1hZ2U="}"#.utf8))
+        }
+        let service = ImageTranslationService(session: .mockLLM)
+        let config = ImageTranslationProviderConfiguration(provider: .baidu, appID: "test-appid")
+        for source in ["auto", "en", "ja", "fr"] {
+            _ = try await service.translate(imageData: Data("image".utf8), provider: .baidu,
+                                            sourceLanguage: source, targetLanguage: "zh-Hans", configuration: config)
+        }
+        XCTAssertEqual(fromValues, ["auto", "en", "jp", "fra"])
+        for source in ["ar", "th", "vi", "unknown-language"] {
+            do {
+                _ = try await service.translate(imageData: Data("image".utf8), provider: .baidu,
+                                                sourceLanguage: source, targetLanguage: "zh-Hans", configuration: config)
+                XCTFail("Unsupported manual language must not silently become auto")
+            } catch SentenceTranslationError.unsupportedImageLanguage { }
+        }
+        XCTAssertEqual(fromValues.count, 4)
+    }
+
     override func tearDown() {
         ImageTranslationCredentialStore.clearTestSecretOverrides()
         MockLLMURLProtocol.requestHandler = nil
@@ -782,7 +931,7 @@ final class ImageTranslationServiceTests: XCTestCase {
         XCTAssertNil(queryItems["sign"])
 
         let body = try XCTUnwrap(capturedBody)
-        XCTAssertEqual(body["from"] as? String, "auto")
+        XCTAssertEqual(body["from"] as? String, "en")
         XCTAssertEqual(body["to"] as? String, "zh")
         XCTAssertEqual(body["appid"] as? String, "test-appid")
         XCTAssertEqual(body["content"] as? String, imageData.base64EncodedString())
@@ -905,7 +1054,7 @@ final class ImageTranslationServiceTests: XCTestCase {
         XCTAssertNil(queryItems["access_token"])
 
         let body = try XCTUnwrap(capturedBody)
-        XCTAssertEqual(body["from"] as? String, "auto")
+        XCTAssertEqual(body["from"] as? String, "en")
         XCTAssertEqual(body["to"] as? String, "zh")
         XCTAssertEqual(body["appid"] as? String, "test-appid")
         XCTAssertEqual(body["content"] as? String, imageData.base64EncodedString())
