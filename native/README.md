@@ -4,6 +4,8 @@ The Xcode `STra` target builds and embeds its complete Apple Silicon OCR engine.
 
 Validated toolchain: Xcode 27.2 on Apple Silicon. Other Xcode versions have not been verified in this change.
 
+Build-host requirements differ from the app's deployment target. [Xcode 27.2 requires macOS 26.6 or later](https://developer.apple.com/xcode/system-requirements). The Swift app references `LanguageAvailability.init(preferredStrategy:)`, introduced in the macOS 26.4 SDK, so its build needs an SDK containing that API. The call has a runtime availability check and an older-system fallback; it does not raise the macOS 14 deployment target. Source/SDK and binary checks support that target, but functional testing on macOS 14, 15, and 26 remains pending; the current build was verified on macOS 27.2.1.
+
 Prerequisites are a complete Xcode installation with its command-line tools selected, acceptance of the Xcode license, and network access for the first build. The first build downloads several hundred MB of locked archives and compiles native libraries, so it can take several minutes; later builds reuse the cache. The deployment target is macOS 14. The pinned ONNX Runtime package contains a macOS arm64 runtime, so the complete dual-engine target currently supports Apple Silicon. Intel builds are not supported by this dependency set.
 
 From the repository directory:
