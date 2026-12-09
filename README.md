@@ -1,6 +1,6 @@
 # STra
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+[English](README.md) · [简体中文](README.zh-CN.md)
 
 STra is a macOS menu bar app for looking up on-screen words and translating selected text or a screen region.
 
@@ -23,6 +23,10 @@ The Apple Silicon target automatically fetches the locked OCR dependencies, buil
 
 ## License
 
-MIT License
+Copyright © 2026 suis73. STra is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
+
+The original SnapTra Translator code remains available under the [MIT License](LICENSES/SnapTraTranslator-MIT.txt), with its copyright and permission notice preserved. The GPL applies to STra as a whole; it does not revoke the MIT permissions for the original upstream code. Third-party OCR libraries and models retain their own licenses; see [OCR dependencies](native/README.md).
 
 [Copyright notice](STra/NOTICE.txt)
+
+Built apps include the full GPL and upstream MIT texts in `Contents/Resources/Licenses/`. Distribution DMGs also include `STra-source.zip`, a snapshot of the corresponding build sources with file checksums and the base commit recorded in `SOURCE-MANIFEST.json`. Release downloads should provide that source archive alongside the app and link to the matching source tag.
