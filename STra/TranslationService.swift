@@ -22,6 +22,7 @@ struct TranslationRequest {
 final class TranslationBridge: ObservableObject {
     @Published private(set) var activeRequest: TranslationRequest?
     private var queuedRequests: [TranslationRequest] = []
+    private var timeoutTasks: [UUID: Task<Void, Never>] = [:]
 
     func translate(text: String, source: Locale.Language?, target: Locale.Language, timeout: TimeInterval = 10.0) async throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,49 +31,61 @@ final class TranslationBridge: ObservableObject {
         }
         try Task.checkCancellation()
 
-        return try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask {
-                try Task.checkCancellation()
-                return try await withCheckedThrowingContinuation { continuation in
-                    let request = TranslationRequest(
-                        id: UUID(),
-                        source: source,
-                        target: target,
-                        text: trimmed,
-                        continuation: continuation
-                    )
-                    Task { @MainActor in
-                        self.enqueue(request)
-                    }
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
                 }
+                let request = TranslationRequest(id: id, source: source, target: target, text: trimmed, continuation: continuation)
+                // A continuation must be resumed explicitly; cancelling a task group cannot unblock it.
+                timeoutTasks[id] = Task { [weak self] in
+                    do {
+                        try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                    } catch {
+                        return
+                    }
+                    self?.finishRequest(id: id, result: .failure(TranslationError.timeout))
+                }
+                enqueue(request)
             }
-
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                throw TranslationError.timeout
+        } onCancel: {
+            Task { @MainActor in
+                self.finishRequest(id: id, result: .failure(CancellationError()))
             }
-
-            let result = try await group.next()!
-            group.cancelAll()
-            return result
         }
     }
 
     func finishActiveRequest(id: UUID, result: Result<String, Error>) {
         guard let activeRequest, activeRequest.id == id else { return }
-
-        activeRequest.continuation.resume(with: result)
-        self.activeRequest = nil
-        promoteNextRequestIfNeeded()
+        finishRequest(id: id, result: result)
     }
 
     func cancelAllPendingRequests(with error: Error = CancellationError()) {
+        for task in timeoutTasks.values { task.cancel() }
+        timeoutTasks.removeAll()
         activeRequest?.continuation.resume(throwing: error)
         activeRequest = nil
         for request in queuedRequests {
             request.continuation.resume(throwing: error)
         }
         queuedRequests.removeAll()
+    }
+
+    private func finishRequest(id: UUID, result: Result<String, Error>) {
+        let request: TranslationRequest
+        if let activeRequest, activeRequest.id == id {
+            request = activeRequest
+            self.activeRequest = nil
+        } else if let index = queuedRequests.firstIndex(where: { $0.id == id }) {
+            request = queuedRequests.remove(at: index)
+        } else {
+            return
+        }
+        timeoutTasks.removeValue(forKey: id)?.cancel()
+        request.continuation.resume(with: result)
+        promoteNextRequestIfNeeded()
     }
 
     private func enqueue(_ request: TranslationRequest) {
