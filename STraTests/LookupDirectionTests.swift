@@ -3,6 +3,97 @@ import XCTest
 
 final class OCRTokenClassifierTests: XCTestCase {
     @MainActor
+    func testAppleResultsChooseOnlyTheConfiguredDirectionOrReverse() {
+        let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "fr")
+        for (detected, expected) in [("en", pair), ("fr", pair.reversed()), ("de", pair), ("und", pair)] {
+            XCTAssertEqual(LookupLanguagePairResolver.resolve(
+                configuredPair: pair, observedText: "text", bidirectionalEnabled: true, detectedLanguage: detected
+            ), expected)
+        }
+        XCTAssertEqual(LookupLanguagePairResolver.resolve(
+            configuredPair: pair, observedText: "12345!?", bidirectionalEnabled: true
+        ), pair)
+        XCTAssertEqual(LookupLanguagePairResolver.resolve(
+            configuredPair: pair, observedText: "French", bidirectionalEnabled: false, detectedLanguage: "fr"
+        ), pair)
+    }
+
+    @MainActor
+    func testChineseScriptsFollowAppleWithoutCombiningThemAndRegionsUseExistingNormalization() {
+        let englishChinese = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "zh-Hans")
+        XCTAssertEqual(LookupLanguagePairResolver.resolve(
+            configuredPair: englishChinese, observedText: "text", bidirectionalEnabled: true, detectedLanguage: "zh-Hant"
+        ), englishChinese)
+        let chineseScripts = LookupLanguagePair.fixed(sourceIdentifier: "zh-Hans", targetIdentifier: "zh-Hant")
+        XCTAssertEqual(LookupLanguagePairResolver.resolve(
+            configuredPair: chineseScripts, observedText: "text", bidirectionalEnabled: true, detectedLanguage: "zh-Hant"
+        ), chineseScripts.reversed())
+        let arabic = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "ar-AE")
+        XCTAssertEqual(LookupLanguagePairResolver.resolve(
+            configuredPair: arabic, observedText: "text", bidirectionalEnabled: true, detectedLanguage: "ar"
+        ), arabic.reversed())
+    }
+
+    @MainActor
+    func testAppleRecognizesHanHeavyJapaneseTraditionalChineseAndFrenchSentences() {
+        for (pair, text, expected) in [
+            (LookupLanguagePair.fixed(sourceIdentifier: "ja", targetIdentifier: "zh-Hans"), "東京都の図書館で日本語資料を検索する。", false),
+            (LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "zh-Hant"), "這是一個繁體中文測試句子。", true),
+            (LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "fr"), "Veuillez ouvrir les paramètres et choisir la langue de traduction.", true),
+        ] {
+            XCTAssertEqual(LookupLanguagePairResolver.resolve(
+                configuredPair: pair, observedText: text, bidirectionalEnabled: true
+            ), expected ? pair.reversed() : pair)
+        }
+    }
+
+    @MainActor
+    func testBidirectionalSupportExcludesAutoAndEquivalentLanguages() {
+        for pair in [
+            LookupLanguagePair.fixed(sourceIdentifier: "auto", targetIdentifier: "fr"),
+            .fixed(sourceIdentifier: "fr", targetIdentifier: "auto"),
+            .fixed(sourceIdentifier: "en", targetIdentifier: "en-US"),
+        ] {
+            XCTAssertFalse(LookupLanguagePairResolver.supportsBidirectionalDetection(for: pair))
+        }
+    }
+
+    @MainActor
+    func testImageDirectionUsesSameScriptLanguagesAndFallsBackOnOCRErrorOrEmptyText() async {
+        let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "fr")
+        let reverse = await ImageSentenceTranslationLanguagePairResolver.resolveManualRegionPair(
+            configuredPair: pair, bidirectionalEnabled: true
+        ) { "Veuillez ouvrir les paramètres et choisir la langue de traduction." }
+        XCTAssertEqual(reverse, pair.reversed())
+        let failed = await ImageSentenceTranslationLanguagePairResolver.resolveManualRegionPair(
+            configuredPair: pair, bidirectionalEnabled: true
+        ) { throw CocoaError(.fileReadCorruptFile) }
+        XCTAssertEqual(failed, pair)
+        let empty = await ImageSentenceTranslationLanguagePairResolver.resolveManualRegionPair(
+            configuredPair: pair, bidirectionalEnabled: true
+        ) { " \n " }
+        XCTAssertEqual(empty, pair)
+        let foreign = await ImageSentenceTranslationLanguagePairResolver.resolveManualRegionPair(
+            configuredPair: pair, bidirectionalEnabled: true
+        ) { "Bitte öffnen Sie die Einstellungen und wählen Sie die Sprache für die Übersetzung aus." }
+        XCTAssertEqual(foreign, pair)
+    }
+
+    @MainActor
+    func testImageDirectionSkipsOCRWhenDisabledAndAutoKeepsItsTarget() async {
+        let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "fr")
+        let forward = await ImageSentenceTranslationLanguagePairResolver.resolveManualRegionPair(
+            configuredPair: pair, bidirectionalEnabled: false
+        ) { XCTFail("Forward translation must not depend on OCR pre-detection"); return "" }
+        XCTAssertEqual(forward, pair)
+        let auto = await ImageSentenceTranslationLanguagePairResolver.resolveManualRegionPair(
+            configuredPair: .fixed(sourceIdentifier: "auto", targetIdentifier: "en"), bidirectionalEnabled: true
+        ) { "Please open the settings window and select your preferred translation language." }
+        XCTAssertEqual(auto.sourceIdentifier, "en")
+        XCTAssertEqual(auto.targetIdentifier, "en")
+    }
+
+    @MainActor
     func testAutomaticSourceDetectsFrenchAndKeepsTargetEvenWhenBidirectionalIsEnabled() {
         let configured = LookupLanguagePair.fixed(sourceIdentifier: "auto", targetIdentifier: "zh-Hans")
         let resolved = LookupLanguagePairResolver.resolve(
@@ -13,9 +104,6 @@ final class OCRTokenClassifierTests: XCTestCase {
         XCTAssertEqual(resolved.sourceIdentifier, "fr")
         XCTAssertEqual(resolved.targetIdentifier, "zh-Hans")
         XCTAssertFalse(LookupLanguagePairResolver.supportsBidirectionalDetection(for: configured))
-        XCTAssertTrue(LookupLanguagePairResolver.shouldLookup(
-            configuredPair: configured, observedText: "你好", bidirectionalEnabled: false
-        ))
     }
 
     @MainActor
@@ -95,42 +183,6 @@ final class OCRTokenClassifierTests: XCTestCase {
         XCTAssertEqual(result, pair)
     }
 
-    func testLookupIsSkippedForTargetLanguageWhenBidirectionalDisabled() {
-        let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "zh-Hans")
-
-        let result = LookupLanguagePairResolver.shouldLookup(
-            configuredPair: pair,
-            observedText: "你好",
-            bidirectionalEnabled: false
-        )
-
-        XCTAssertFalse(result)
-    }
-
-    func testLookupContinuesForSourceLanguageWhenBidirectionalDisabled() {
-        let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "zh-Hans")
-
-        let result = LookupLanguagePairResolver.shouldLookup(
-            configuredPair: pair,
-            observedText: "hello",
-            bidirectionalEnabled: false
-        )
-
-        XCTAssertTrue(result)
-    }
-
-    func testLookupContinuesForTargetLanguageWhenBidirectionalEnabled() {
-        let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "zh-Hans")
-
-        let result = LookupLanguagePairResolver.shouldLookup(
-            configuredPair: pair,
-            observedText: "你好",
-            bidirectionalEnabled: true
-        )
-
-        XCTAssertTrue(result)
-    }
-
     func testBidirectionalResolverUsesForwardDirectionForSourceText() {
         let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "zh-Hans")
 
@@ -148,7 +200,7 @@ final class OCRTokenClassifierTests: XCTestCase {
 
         let result = LookupLanguagePairResolver.resolve(
             configuredPair: pair,
-            observedText: "你好",
+            observedText: "这是一个用于验证翻译方向的完整中文句子。",
             bidirectionalEnabled: true
         )
 
@@ -227,7 +279,7 @@ final class OCRTokenClassifierTests: XCTestCase {
         )
     }
 
-    func testBidirectionalResolverFallsBackForUnsupportedPair() {
+    func testBidirectionalResolverKeepsForwardForEnglishInEnglishJapanesePair() {
         let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "ja")
 
         let result = LookupLanguagePairResolver.resolve(
@@ -273,7 +325,7 @@ final class OCRTokenClassifierTests: XCTestCase {
 
         let result = LookupLanguagePairResolver.resolve(
             configuredPair: pair,
-            observedText: "物品",
+            observedText: "这是一个用于验证翻译方向的完整中文句子。",
             bidirectionalEnabled: true
         )
 
@@ -288,7 +340,7 @@ final class OCRTokenClassifierTests: XCTestCase {
 
         let result = LookupLanguagePairResolver.resolve(
             configuredPair: pair,
-            observedText: "привет",
+            observedText: "Пожалуйста, откройте настройки и выберите язык для перевода этого текста.",
             bidirectionalEnabled: true
         )
 
@@ -300,7 +352,7 @@ final class OCRTokenClassifierTests: XCTestCase {
 
         let result = LookupLanguagePairResolver.resolve(
             configuredPair: pair,
-            observedText: "привет",
+            observedText: "Пожалуйста, откройте настройки и выберите язык для перевода этого текста.",
             bidirectionalEnabled: true
         )
 
@@ -320,47 +372,9 @@ final class OCRTokenClassifierTests: XCTestCase {
         XCTAssertTrue(LookupLanguagePairResolver.supportsBidirectionalDetection(for: pair))
     }
 
-    func testSupportsBidirectionalDetectionReturnsFalseForSameScript() {
+    func testSupportsBidirectionalDetectionForSameScript() {
         let pair = LookupLanguagePair.fixed(sourceIdentifier: "en", targetIdentifier: "fr")
-        XCTAssertFalse(LookupLanguagePairResolver.supportsBidirectionalDetection(for: pair))
-    }
-
-    // MARK: - Script Family Detection Tests
-
-    func testScriptFamilyForEnglish() {
-        XCTAssertEqual(LookupLanguagePairResolver.scriptFamily(for: "en"), "Latn")
-    }
-
-    func testScriptFamilyForRussian() {
-        XCTAssertEqual(LookupLanguagePairResolver.scriptFamily(for: "ru"), "Cyrl")
-    }
-
-    func testScriptFamilyForChineseSimplified() {
-        XCTAssertEqual(LookupLanguagePairResolver.scriptFamily(for: "zh-Hans"), "Hans")
-    }
-
-    func testScriptFamilyForChineseTraditional() {
-        XCTAssertEqual(LookupLanguagePairResolver.scriptFamily(for: "zh-Hant"), "Hant")
-    }
-
-    func testScriptFamilyForJapanese() {
-        XCTAssertEqual(LookupLanguagePairResolver.scriptFamily(for: "ja"), "Jpan")
-    }
-
-    func testScriptFamilyForKorean() {
-        XCTAssertEqual(LookupLanguagePairResolver.scriptFamily(for: "ko"), "Kore")
-    }
-
-    func testObservedScriptFamilyForChinese() {
-        XCTAssertEqual(LookupLanguagePairResolver.observedScriptFamily(for: "物品"), "Hans")
-    }
-
-    func testObservedScriptFamilyForCyrillic() {
-        XCTAssertEqual(LookupLanguagePairResolver.observedScriptFamily(for: "привет"), "Cyrl")
-    }
-
-    func testObservedScriptFamilyForLatin() {
-        XCTAssertEqual(LookupLanguagePairResolver.observedScriptFamily(for: "hello"), "Latn")
+        XCTAssertTrue(LookupLanguagePairResolver.supportsBidirectionalDetection(for: pair))
     }
 
     // MARK: - Japanese ↔ Chinese Bidirectional Tests
@@ -370,7 +384,7 @@ final class OCRTokenClassifierTests: XCTestCase {
 
         let result = LookupLanguagePairResolver.resolve(
             configuredPair: pair,
-            observedText: "物品",
+            observedText: "这是一个用于验证翻译方向的完整中文句子。",
             bidirectionalEnabled: true
         )
 
@@ -399,7 +413,7 @@ final class OCRTokenClassifierTests: XCTestCase {
 
         let result = LookupLanguagePairResolver.resolve(
             configuredPair: pair,
-            observedText: "物品",
+            observedText: "这是一个用于验证翻译方向的完整中文句子。",
             bidirectionalEnabled: true
         )
 
@@ -422,65 +436,25 @@ final class OCRTokenClassifierTests: XCTestCase {
     }
 }
 
-final class OverlayPrimaryTranslationStateTests: XCTestCase {
-    func testFreeDictionaryDoesNotSupplyFallbackForFailedPrimaryTranslation() {
-        let sections = [
-            OverlayDictionarySection(
-                sourceType: .freeDictionaryAPI,
-                state: .ready(Self.dictionaryEntry(translation: "A fruit."))
-            ),
-        ]
+final class WordLearningDefinitionTests: XCTestCase {
+    func testLearningDefinitionKeepsTranslationProvidedByGoogleDictionary() {
+        let content = OverlayContent(word: "administrator", phonetic: nil, dictionarySections: [
+            .init(sourceType: .google, state: .ready(Self.dictionaryEntry(translation: "管理人员")),
+                  googlePlainTranslation: "管理员"),
+        ])
 
-        let failure = OverlayPrimaryTranslationState.failed("Translation failed")
-        let state = AppModel.primaryTranslationStateAfterPrimaryTranslationUpdate(
-            incomingState: failure,
-            currentState: .loading,
-            dictionarySections: sections
-        )
-
-        XCTAssertEqual(state, failure)
+        XCTAssertEqual(AppModel.learningDefinitionText(from: content), "管理员\nn.. 管理人员")
     }
 
-    func testFailedPrimaryTranslationUsesDictionaryFallback() {
-        let sections = [
-            OverlayDictionarySection(
-                sourceType: .system,
-                state: .ready(Self.dictionaryEntry(translation: "管理者"))
-            ),
-        ]
-
-        let state = AppModel.primaryTranslationStateAfterPrimaryTranslationUpdate(
-            incomingState: .failed("Translation failed"),
-            currentState: .loading,
-            dictionarySections: sections
-        )
-
-        XCTAssertEqual(state, .ready("管理者", isFallback: true))
-    }
-
-    func testReadyPrimaryTranslationReplacesDictionaryFallback() {
-        let sections = [
-            OverlayDictionarySection(
-                sourceType: .system,
-                state: .ready(Self.dictionaryEntry(translation: "管理者"))
-            ),
-        ]
-
-        let state = AppModel.primaryTranslationStateAfterPrimaryTranslationUpdate(
-            incomingState: .ready("管理员", isFallback: false),
-            currentState: .ready("管理者", isFallback: true),
-            dictionarySections: sections
-        )
-
-        XCTAssertEqual(state, .ready("管理员", isFallback: false))
+    func testWordWithoutDictionaryResultsHasNoInventedDefinition() {
+        let content = OverlayContent(word: "hello", phonetic: nil)
+        XCTAssertNil(AppModel.learningDefinitionText(from: content))
     }
 
     func testFinalLearningDefinitionUsesStableDictionarySectionOrder() {
         let content = OverlayContent(
             word: "administrator",
             phonetic: nil,
-            primaryTranslationState: .ready("管理员", isFallback: false),
-            usesCompactPrimaryTranslationStyle: false,
             dictionarySections: [
                 OverlayDictionarySection(
                     sourceType: .google,
@@ -496,7 +470,7 @@ final class OverlayPrimaryTranslationStateTests: XCTestCase {
 
         XCTAssertEqual(
             AppModel.learningDefinitionText(from: content),
-            "管理员\nn.. 管理人员\nn.. 行政人员"
+            "n.. 管理人员\nn.. 行政人员"
         )
     }
 
@@ -504,8 +478,6 @@ final class OverlayPrimaryTranslationStateTests: XCTestCase {
         let content = OverlayContent(
             word: "administrator",
             phonetic: nil,
-            primaryTranslationState: .ready("管理员", isFallback: false),
-            usesCompactPrimaryTranslationStyle: false,
             dictionarySections: [
                 OverlayDictionarySection(
                     sourceType: .system,
@@ -519,7 +491,7 @@ final class OverlayPrimaryTranslationStateTests: XCTestCase {
             sourceLanguageIdentifier: "en"
         )
 
-        XCTAssertEqual(AppModel.learningDefinitionText(from: content), "管理员\nn.. 管理员")
+        XCTAssertEqual(AppModel.learningDefinitionText(from: content), "n.. 管理员")
     }
 
     private static func dictionaryEntry(translation: String) -> DictionaryEntry {
@@ -553,21 +525,24 @@ final class LearningLookupPersistenceCoordinatorTests: XCTestCase {
             awaitResults: {
                 recorder.currentCommit = LearningDefinitionCommit(
                     word: "administrator",
-                    definitionText: "管理员"
+                    definitionText: "管理员",
+                    sourceLanguageIdentifier: "en"
                 )
                 XCTAssertTrue(recorder.definitionCommits.isEmpty)
                 await Task.yield()
 
                 recorder.currentCommit = LearningDefinitionCommit(
                     word: "administrator",
-                    definitionText: "管理员\nn. 管理人员"
+                    definitionText: "管理员\nn. 管理人员",
+                    sourceLanguageIdentifier: "en"
                 )
                 XCTAssertTrue(recorder.definitionCommits.isEmpty)
                 await Task.yield()
 
                 recorder.currentCommit = LearningDefinitionCommit(
                     word: "administrator",
-                    definitionText: "管理员\nn. 管理人员\nn. 行政人员"
+                    definitionText: "管理员\nn. 管理人员\nn. 行政人员",
+                    sourceLanguageIdentifier: "en"
                 )
                 XCTAssertTrue(recorder.definitionCommits.isEmpty)
             },
@@ -582,7 +557,8 @@ final class LearningLookupPersistenceCoordinatorTests: XCTestCase {
             [
                 LearningDefinitionCommit(
                     word: "administrator",
-                    definitionText: "管理员\nn. 管理人员\nn. 行政人员"
+                    definitionText: "管理员\nn. 管理人员\nn. 行政人员",
+                    sourceLanguageIdentifier: "en"
                 ),
             ]
         )
@@ -602,7 +578,8 @@ final class LearningLookupPersistenceCoordinatorTests: XCTestCase {
                 awaitResults: {
                     recorder.currentCommit = LearningDefinitionCommit(
                         word: "administrator",
-                        definitionText: "partial"
+                        definitionText: "partial",
+                        sourceLanguageIdentifier: "en"
                     )
                 },
                 isCurrent: { recorder.isCurrent },
@@ -677,8 +654,6 @@ final class OverlayDictionarySectionDisplayTests: XCTestCase {
         OverlayContent(
             word: "bird",
             phonetic: nil,
-            primaryTranslationState: .empty,
-            usesCompactPrimaryTranslationStyle: true,
             dictionarySections: [
                 OverlayDictionarySection(sourceType: .google, state: .loading),
                 OverlayDictionarySection(sourceType: .system, state: .loading),

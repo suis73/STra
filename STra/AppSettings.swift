@@ -190,6 +190,7 @@ enum AppSettingKey {
     static let learningMaxRecords = "learningMaxRecords"
     static let learningCleanupDays = "learningCleanupDays"
     static let learningAutoCleanup = "learningAutoCleanup"
+    static let learningAutoCleanupOptInMigrated = "learningAutoCleanupOptInMigrated"
 }
 
 enum EnglishAccent: String, CaseIterable, Identifiable {

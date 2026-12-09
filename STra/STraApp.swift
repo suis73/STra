@@ -174,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         // Initialize localization manager with saved language
         LocalizationManager.shared.setLanguage(model.settings.appLanguage)
+        model.learningService.scheduleAutoCleanup()
 
         // Load initial setup state from UserDefaults
         hasCompletedInitialSetup = UserDefaults.standard.bool(forKey: AppSettingKey.hasCompletedInitialSetup)

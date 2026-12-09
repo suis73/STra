@@ -32,7 +32,9 @@ final class OverlayDraggingTests: XCTestCase {
             controller.hide()
             model.overlayState = isSentence
                 ? .paragraphResult(.init(originalText: "Hello", translationState: .loading))
-                : .result(.init(word: "Hello", phonetic: nil, primaryTranslationState: .loading, usesCompactPrimaryTranslationStyle: false))
+                : .result(.init(word: "Hello", phonetic: nil, dictionarySections: [
+                    .init(sourceType: .freeDictionaryAPI, state: .loading),
+                ]))
             controller.show(at: anchor)
             let window = try XCTUnwrap(controller.window)
             XCTAssertTrue(window.isMovable)
@@ -49,7 +51,13 @@ final class OverlayDraggingTests: XCTestCase {
             XCTAssertTrue(controller.hasManualPosition)
             model.overlayState = isSentence
                 ? .paragraphResult(.init(originalText: "Hello", translationState: .ready("你好")))
-                : .result(.init(word: "Hello", phonetic: nil, primaryTranslationState: .ready("你好", isFallback: false), usesCompactPrimaryTranslationStyle: false))
+                : .result(.init(word: "Hello", phonetic: nil, dictionarySections: [
+                    .init(sourceType: .freeDictionaryAPI, state: .ready(.init(
+                        word: "Hello", phonetic: nil,
+                        definitions: [.init(partOfSpeech: "", field: nil, meaning: "A greeting", translation: nil, examples: [])],
+                        source: .freeDictionaryAPI, synonyms: []
+                    ))),
+                ]))
             controller.refreshLayoutIfNeeded(at: anchor)
             await Task.yield()
             XCTAssertEqual(window.frame.minX, movedOrigin.x, accuracy: 0.5)

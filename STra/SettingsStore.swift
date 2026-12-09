@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Combine
 import Foundation
 
@@ -443,11 +444,11 @@ final class SettingsStore: ObservableObject {
         let storedHotkey = defaults.data(forKey: AppSettingKey.hotkey).flatMap {
             try? JSONDecoder().decode(HotkeyBinding.self, from: $0)
         }
-        let legacyKey = singleKeyValue.flatMap(SingleKey.init(rawValue:)) ?? .leftControl
-        hotkey = storedHotkey ?? .modifier(legacyKey)
+        let legacyHotkey = singleKeyValue.flatMap(SingleKey.init(rawValue:)).map(HotkeyBinding.modifier)
+        hotkey = storedHotkey ?? legacyHotkey ?? .key(code: UInt16(kVK_ANSI_S), modifiers: NSEvent.ModifierFlags.option.rawValue)
         regionHotkey = defaults.data(forKey: AppSettingKey.regionHotkey).flatMap {
             try? JSONDecoder().decode(HotkeyBinding.self, from: $0)
-        }
+        } ?? .key(code: UInt16(kVK_ANSI_A), modifiers: NSEvent.ModifierFlags.option.rawValue)
         sourceLanguage = defaults.string(forKey: AppSettingKey.sourceLanguage) ?? LookupLanguagePair.automaticSourceIdentifier
         let defaultTarget = Self.defaultTargetLanguage()
         targetLanguage = defaults.string(forKey: AppSettingKey.targetLanguage) ?? defaultTarget
@@ -518,10 +519,13 @@ final class SettingsStore: ObservableObject {
         learningCleanupDays = learningCleanupDaysValue ?? 90
 
         let learningAutoCleanupValue = defaults.object(forKey: AppSettingKey.learningAutoCleanup) as? Bool
-        learningAutoCleanup = learningAutoCleanupValue ?? true
+        // The old default-on switch never deleted records automatically; require a fresh opt-in.
+        learningAutoCleanup = defaults.bool(forKey: AppSettingKey.learningAutoCleanupOptInMigrated)
+            ? (learningAutoCleanupValue ?? false) : false
 
         // Persist all settings to UserDefaults since didSet is NOT called during init
         persistAllSettings()
+        defaults.set(true, forKey: AppSettingKey.learningAutoCleanupOptInMigrated)
     }
 
     private func persistAllSettings() {

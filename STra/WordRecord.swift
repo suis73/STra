@@ -3,7 +3,7 @@ import SwiftData
 
 @Model
 final class WordRecord {
-    @Attribute(.unique) var word: String
+    var word: String
     var lookupCount: Int
     var firstLookupDate: Date
     var lastLookupDate: Date
@@ -13,9 +13,11 @@ final class WordRecord {
     var reviewStage: Int
     var definitionText: String?
     var sourceLanguageIdentifier: String?
+    // Retained as a one-time legacy normalization marker for store compatibility.
+    var usesDetectedSourceLanguage: Bool?
 
     init(word: String, definitionText: String? = nil, sourceLanguageIdentifier: String? = nil) {
-        self.word = word.lowercased()
+        self.word = Self.normalizedWord(word)
         self.lookupCount = 1
         self.firstLookupDate = Date()
         self.lastLookupDate = Date()
@@ -25,6 +27,7 @@ final class WordRecord {
         self.reviewStage = 0
         self.definitionText = Self.normalizedDefinitionText(definitionText)
         self.sourceLanguageIdentifier = Self.normalizedLanguageIdentifier(sourceLanguageIdentifier)
+        self.usesDetectedSourceLanguage = true
     }
 
     var needsReview: Bool {
@@ -32,16 +35,15 @@ final class WordRecord {
         return nextReview <= Date()
     }
 
-    func recordLookup(definitionText: String? = nil, sourceLanguageIdentifier: String? = nil) {
+    func recordLookup(definitionText: String? = nil) {
         lookupCount += 1
         lastLookupDate = Date()
         _ = updateDefinition(definitionText)
-        updateSourceLanguage(sourceLanguageIdentifier)
     }
 
     func updateSourceLanguage(_ identifier: String?) {
-        guard let normalized = Self.normalizedLanguageIdentifier(identifier) else { return }
-        sourceLanguageIdentifier = normalized
+        sourceLanguageIdentifier = Self.normalizedLanguageIdentifier(identifier)
+        usesDetectedSourceLanguage = true
     }
 
     @discardableResult
@@ -89,10 +91,14 @@ final class WordRecord {
         return normalized.isEmpty ? nil : normalized
     }
 
-    private static func normalizedLanguageIdentifier(_ identifier: String?) -> String? {
+    static func normalizedWord(_ word: String) -> String {
+        word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    static func normalizedLanguageIdentifier(_ identifier: String?) -> String? {
         guard let identifier else { return nil }
         let normalized = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        return normalized.isEmpty ? nil : normalized
+        return normalized.isEmpty || ["auto", "unknown", "und"].contains(normalized.lowercased()) ? nil : normalized
     }
 }
 

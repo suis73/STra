@@ -24,6 +24,39 @@ final class LookupLanguagePairTests: XCTestCase {
 
 @MainActor
 final class SettingsStoreMigrationTests: XCTestCase {
+    func testLegacyAutoCleanupIsDisabledOnceWithoutChangingLimits() throws {
+        for oldValue in [true, false] {
+            let suite = "AutoCleanupMigration.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(oldValue, forKey: AppSettingKey.learningAutoCleanup)
+            defaults.set(1234, forKey: AppSettingKey.learningMaxRecords)
+            defaults.set(45, forKey: AppSettingKey.learningCleanupDays)
+
+            let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+
+            XCTAssertFalse(settings.learningAutoCleanup)
+            XCTAssertFalse(defaults.bool(forKey: AppSettingKey.learningAutoCleanup))
+            XCTAssertTrue(defaults.bool(forKey: AppSettingKey.learningAutoCleanupOptInMigrated))
+            XCTAssertEqual(settings.learningMaxRecords, 1234)
+            XCTAssertEqual(settings.learningCleanupDays, 45)
+        }
+    }
+
+    func testFreshInstallRequiresOptInAndPreservesLaterChoices() throws {
+        let suite = "AutoCleanupOptIn.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        XCTAssertFalse(settings.learningAutoCleanup)
+
+        settings.learningAutoCleanup = true
+        let restored = SettingsStore(defaults: defaults, loginItemStatus: false)
+        XCTAssertTrue(restored.learningAutoCleanup)
+        restored.learningAutoCleanup = false
+        XCTAssertFalse(SettingsStore(defaults: defaults, loginItemStatus: false).learningAutoCleanup)
+    }
+
     private let testKeys: [String] = [
         AppSettingKey.playPronunciation,
         AppSettingKey.playWordPronunciation,
@@ -597,10 +630,16 @@ final class SettingsStoreMigrationTests: XCTestCase {
         )
     }
 
-    func testDefaultHotkeyIsLeftControl() {
-        let settings = SettingsStore(defaults: makeDefaults(), loginItemStatus: false)
+    func testDefaultHotkeysAreOptionSAndOptionA() {
+        let defaults = makeDefaults()
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
 
-        XCTAssertEqual(settings.hotkey, .modifier(.leftControl))
+        XCTAssertEqual(settings.hotkey, .key(code: 1, modifiers: NSEvent.ModifierFlags.option.rawValue))
+        XCTAssertEqual(settings.regionHotkey, .key(code: 0, modifiers: NSEvent.ModifierFlags.option.rawValue))
+
+        let reloaded = SettingsStore(defaults: defaults, loginItemStatus: false)
+        XCTAssertEqual(reloaded.hotkey, settings.hotkey)
+        XCTAssertEqual(reloaded.regionHotkey, settings.regionHotkey)
     }
 
     func testOCRPreferencesPersistInOrderIndependentlyOfTranslationLanguages() {
@@ -626,7 +665,7 @@ final class SettingsStoreMigrationTests: XCTestCase {
         defaults.set("rightOption", forKey: AppSettingKey.singleKey)
         let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
         XCTAssertEqual(settings.hotkey, .modifier(.rightOption))
-        XCTAssertNil(settings.regionHotkey)
+        XCTAssertEqual(settings.regionHotkey, .key(code: 0, modifiers: NSEvent.ModifierFlags.option.rawValue))
 
         let modifiers: NSEvent.ModifierFlags = [.control, .shift, .command]
         let shortcut = HotkeyBinding.key(code: 17, modifiers: modifiers.rawValue)

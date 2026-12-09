@@ -234,11 +234,8 @@ struct OverlayView: View {
     }
 
     private func wordResultBody(content: OverlayContent) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            primaryTranslationSection(content: content)
-            dictionarySectionsView(sections: content.dictionarySections)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        dictionarySectionsView(sections: content.dictionarySections)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func paragraphLoadingView(message: String) -> some View {
@@ -1320,104 +1317,6 @@ struct OverlayView: View {
                     )
             }
             .buttonStyle(.plain)
-        }
-    }
-
-    @ViewBuilder
-    private func primaryTranslationSection(content: OverlayContent) -> some View {
-        if #available(macOS 15.0, *) {
-            let usesCompactStyle = content.usesCompactPrimaryTranslationStyle
-
-            VStack(alignment: .leading, spacing: 0) {
-                switch content.primaryTranslationState {
-                case .loading:
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.85)
-                        Text(L("Translating"))
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
-                            .foregroundStyle(.secondary)
-                        LoadingDotsView()
-                        Spacer()
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 16)
-
-                case .ready(let translation, _):
-                    HStack(spacing: 8) {
-                        if usesCompactStyle {
-                            if isWordOverlayMode {
-                                wordSelectableText(
-                                    translation,
-                                    font: .systemFont(ofSize: 17, weight: .medium),
-                                    textColor: colorScheme == .dark
-                                        ? NSColor(red: 0.2, green: 0.6, blue: 1.0, alpha: 1)
-                                        : NSColor(red: 0.1, green: 0.4, blue: 0.85, alpha: 1),
-                                    preferredLineHeight: 22
-                                )
-                            } else {
-                                Text(translation)
-                                    .font(.system(size: 17, weight: .medium, design: .rounded))
-                                    .foregroundStyle(
-                                        LinearGradient(
-                                            colors: colorScheme == .dark
-                                                ? [
-                                                    Color(red: 0.2, green: 0.6, blue: 1.0),
-                                                    Color(red: 0.5, green: 0.5, blue: 0.95),
-                                                ]
-                                                : [
-                                                    Color(red: 0.1, green: 0.4, blue: 0.85),
-                                                    Color(red: 0.35, green: 0.3, blue: 0.8),
-                                                ],
-                                            startPoint: .leading,
-                                            endPoint: .trailing
-                                        )
-                                    )
-                                    .tracking(0.3)
-                            }
-
-                            CopyButton(text: translation)
-                        } else {
-                            if isWordOverlayMode {
-                                wordSelectableText(
-                                    translation,
-                                    font: .systemFont(ofSize: 24, weight: .bold),
-                                    preferredLineHeight: 30
-                                )
-                            } else {
-                                Text(translation)
-                                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                                    .foregroundStyle(.primary)
-                                    .tracking(0.2)
-                            }
-
-                            CopyButton(text: translation)
-                        }
-
-                        Spacer()
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, usesCompactStyle ? 8 : 16)
-
-                case .empty:
-                    EmptyView()
-
-                case .failed(let message):
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.circle")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Text(message)
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 16)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: compactSectionMinHeight, alignment: .topLeading)
         }
     }
 

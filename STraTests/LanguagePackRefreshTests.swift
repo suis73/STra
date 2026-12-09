@@ -7,6 +7,95 @@ import XCTest
 @available(macOS 15.0, *)
 @MainActor
 final class LanguagePackRefreshTests: XCTestCase {
+    func testReverseUnavailabilityDoesNotChangeForwardReadinessForSameScriptPair() async throws {
+        for reverseStatus in [LanguageAvailability.Status.supported, .unsupported] {
+            let suite = "BidirectionalForwardReadiness.\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+            settings.sourceLanguage = "en"
+            settings.targetLanguage = "fr"
+            settings.bidirectionalTranslationEnabled = true
+            let container = try ModelContainer(for: WordRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            let model = AppModel(settings: settings, modelContext: container.mainContext, startsSystemServices: false)
+            var queries = 0
+            let manager = LanguagePackManager { source, _ in
+                queries += 1
+                return source.languageCode?.identifier == "en" ? .installed : reverseStatus
+            }
+            model.languagePackManager = manager
+            XCTAssertEqual(model.requiredLanguagePairsForCurrentSettings().map(\.key), ["en->fr", "fr->en"])
+
+            let status = await model.refreshLanguageAvailabilityStatusForCurrentSettings(retryTransientStatus: true)
+
+            XCTAssertEqual(status, .installed)
+            XCTAssertEqual(queries, 2)
+            XCTAssertEqual(manager.getStatus(from: "en", to: "fr"), .installed)
+            XCTAssertEqual(manager.getStatus(from: "fr", to: "en"), reverseStatus)
+        }
+    }
+
+    func testNativeForwardAndManualDirectionWorkWhenReverseIsUnsupported() async throws {
+        let suite = "BidirectionalNativeForward.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        settings.sourceLanguage = "en"
+        settings.targetLanguage = "fr"
+        settings.bidirectionalTranslationEnabled = true
+        settings.playSentencePronunciation = false
+        settings.copySentence = false
+        settings.sentenceTranslationSources = [.init(id: UUID(), type: .native, isEnabled: true)]
+        let container = try ModelContainer(for: WordRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let model = AppModel(settings: settings, modelContext: container.mainContext, startsSystemServices: false)
+        defer { model.dismissOverlay() }
+        model.languagePackManager = LanguagePackManager { source, _ in
+            source.languageCode?.identifier == "en" ? .installed : .unsupported
+        }
+        _ = await model.refreshLanguageAvailabilityStatusForCurrentSettings()
+        let forwardRequest = expectation(description: "Forward native request")
+        let subscription = model.translationBridge.$activeRequest.compactMap { $0 }.sink { request in
+            XCTAssertEqual(request.source?.languageCode?.identifier, "en")
+            XCTAssertEqual(request.target.languageCode?.identifier, "fr")
+            forwardRequest.fulfill()
+        }
+        let initial = Task { await model.startSelectedTextSentenceLookupForTesting(
+            "Please open the settings window and select the translation language."
+        ) }
+        await fulfillment(of: [forwardRequest], timeout: 2)
+        let request = try XCTUnwrap(model.translationBridge.activeRequest)
+        model.translationBridge.finishActiveRequest(id: request.id, result: .success("forward result"))
+        await initial.value
+        subscription.cancel()
+
+        await model.startSelectedTextSentenceLookupForTesting("Veuillez ouvrir les paramètres et choisir la langue de traduction.")
+        XCTAssertNil(model.translationBridge.activeRequest)
+        guard case .paragraphResult(let reverse) = model.overlayState else { return XCTFail("Expected sentence overlay") }
+        XCTAssertEqual(reverse.sourceLanguageIdentifier, "fr")
+        XCTAssertEqual(reverse.selectedTargetLanguageIdentifier, "en")
+        XCTAssertEqual(reverse.languageOptions.map(\.identifier), ["en", "fr"])
+        guard case .failed = reverse.translationState else { return XCTFail("Reverse must keep its own unsupported status") }
+
+        let manualRequest = expectation(description: "Explicit forward overrides Apple French detection")
+        let manualSubscription = model.translationBridge.$activeRequest.compactMap { $0 }.sink { request in
+            XCTAssertEqual(request.source?.languageCode?.identifier, "en")
+            XCTAssertEqual(request.target.languageCode?.identifier, "fr")
+            manualRequest.fulfill()
+        }
+        let completed = expectation(description: "Manual forward completed")
+        let resultSubscription = model.$overlayState.sink { state in
+            if case .paragraphResult(let content) = state, content.translationState == .ready("manual forward") { completed.fulfill() }
+        }
+        defer { manualSubscription.cancel(); resultSubscription.cancel() }
+        model.translateParagraphOriginal(to: "fr")
+        await fulfillment(of: [manualRequest], timeout: 2)
+        let manual = try XCTUnwrap(model.translationBridge.activeRequest)
+        model.translationBridge.finishActiveRequest(id: manual.id, result: .success("manual forward"))
+        await fulfillment(of: [completed], timeout: 2)
+        XCTAssertEqual(settings.sourceLanguage, "en")
+        XCTAssertEqual(settings.targetLanguage, "fr")
+    }
+
     func testCanonicalLanguageMapsRegionalVariantsWithoutMixingChineseScripts() {
         let languages = ["ar-AE", "en-GB", "en-US", "zh-Hans", "zh-TW"].map { Locale.Language(identifier: $0) }
         XCTAssertEqual(LanguagePackManager.canonicalLanguage(for: "ar", among: languages)?.minimalIdentifier, "ar-AE")

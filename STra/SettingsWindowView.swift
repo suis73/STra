@@ -223,15 +223,11 @@ struct GeneralSettingsView: View {
 
     @available(macOS 15.0, *)
     private var targetLanguageReady: Bool {
-        requiredLanguagePairs.allSatisfy { pair in
-            if pair.isSameLanguage {
-                return true
-            }
-            return model.languagePackManager?.getStatus(
-                from: pair.sourceIdentifier,
-                to: pair.targetIdentifier
-            ) == .installed
-        }
+        guard let forward = requiredLanguagePairs.first else { return true }
+        return forward.isSameLanguage || model.languagePackManager?.getStatus(
+            from: forward.sourceIdentifier,
+            to: forward.targetIdentifier
+        ) == .installed
     }
 
     @available(macOS 15.0, *)

@@ -20,6 +20,119 @@ final class SmokeTests: XCTestCase {
     }
 }
 
+@MainActor
+final class ParagraphTranslationCancellationTests: XCTestCase {
+    func testClosingSelectedTextCancelsGoogleRequest() async throws {
+        try await checkCancellation(provider: .google, selectedText: true, replacement: false)
+    }
+
+    func testClosingEditedParagraphCancelsStreamingRequest() async throws {
+        try await checkCancellation(provider: .omlx, selectedText: false, replacement: false)
+    }
+
+    func testRetranslatingSelectedTextCancelsPreviousRequest() async throws {
+        try await checkCancellation(provider: .google, selectedText: true, replacement: true)
+    }
+
+    func testNewSelectedTextCancelsPreviousStreamingRequest() async throws {
+        try await checkCancellation(provider: .omlx, selectedText: true, replacement: true, newSelection: true)
+    }
+
+    private func checkCancellation(
+        provider: SentenceTranslationSource.SourceType,
+        selectedText: Bool,
+        replacement: Bool,
+        newSelection: Bool = false
+    ) async throws {
+        let suite = "ParagraphTranslationCancellationTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        settings.sourceLanguage = "en"
+        settings.targetLanguage = "zh-Hans"
+        settings.playSentencePronunciation = false
+        settings.copySentence = false
+        settings.sentenceTranslationSources = [.init(id: UUID(), type: provider, isEnabled: true)]
+        settings.updateLLMProviderConfiguration(for: provider, model: "test-model", baseURL: "https://cancel.example/v1")
+        LLMProviderCredentialStore.setTestAPIKeyOverride("test-key", for: provider)
+        defer { LLMProviderCredentialStore.clearTestAPIKeyOverrides() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PendingTranslationURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let container = try ModelContainer(for: WordRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let model = AppModel(
+            settings: settings, modelContext: container.mainContext, startsSystemServices: false,
+            sentenceTranslationService: SentenceTranslationService(session: session)
+        )
+        defer { model.dismissOverlay() }
+        let firstStarted = expectation(description: "First request started")
+        let firstStopped = expectation(description: "First request canceled")
+        let secondStarted = replacement ? expectation(description: "Replacement request started") : nil
+        let secondStopped = replacement ? expectation(description: "Replacement request canceled") : nil
+        var starts = 0
+        var stops = 0
+        PendingTranslationURLProtocol.onStart = {
+            starts += 1
+            if starts == 1 { firstStarted.fulfill() } else { secondStarted?.fulfill() }
+        }
+        PendingTranslationURLProtocol.onStop = {
+            stops += 1
+            if stops == 1 { firstStopped.fulfill() } else { secondStopped?.fulfill() }
+        }
+        defer {
+            PendingTranslationURLProtocol.onStart = nil
+            PendingTranslationURLProtocol.onStop = nil
+        }
+        if selectedText {
+            await model.startSelectedTextSentenceLookupForTesting("First sentence for translation.")
+        } else {
+            model.overlayState = .paragraphResult(.init(originalText: "First sentence for translation.", translationState: .loading))
+            model.submitParagraphOriginalText()
+        }
+        await fulfillment(of: [firstStarted], timeout: 3)
+        if replacement {
+            if newSelection {
+                await model.startSelectedTextSentenceLookupForTesting("Second sentence for translation.")
+            } else {
+                model.updateParagraphOriginalText("Second sentence for translation.")
+                model.submitParagraphOriginalText()
+            }
+            await fulfillment(of: [firstStopped, try XCTUnwrap(secondStarted)], timeout: 3)
+            model.dismissOverlay()
+            await fulfillment(of: [try XCTUnwrap(secondStopped)], timeout: 3)
+            XCTAssertEqual(starts, 2)
+            XCTAssertEqual(stops, 2)
+        } else {
+            model.dismissOverlay()
+            await fulfillment(of: [firstStopped], timeout: 3)
+            XCTAssertEqual(starts, 1)
+            XCTAssertEqual(stops, 1)
+        }
+        XCTAssertEqual(model.overlayState, .idle)
+    }
+}
+
+private final class PendingTranslationURLProtocol: URLProtocol {
+    static var onStart: (() -> Void)?
+    static var onStop: (() -> Void)?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        if request.url?.host == "cancel.example", let url = request.url,
+           let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                          headerFields: ["Content-Type": "text/event-stream"]) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n".utf8))
+        }
+        Self.onStart?()
+    }
+
+    override func stopLoading() { Self.onStop?() }
+}
+
 final class SentenceTranslationServiceStreamingTests: XCTestCase {
     @MainActor
     func testAllLLMProvidersReceiveDetectedManualAndUnknownSourcesInBothRequestModes() async throws {

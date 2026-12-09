@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import SwiftData
+import os.log
 
 enum LearningWordFilter: String, CaseIterable {
     case all = "All"
@@ -35,9 +36,24 @@ enum LearningDefinitionUpdateResult: Equatable {
     case unchanged
 }
 
+enum LearningCleanupError: LocalizedError {
+    case invalidParameters
+
+    var errorDescription: String? {
+        L("Enter valid positive whole numbers for max records and cleanup days.")
+    }
+}
+
 @MainActor
 final class LearningService: ObservableObject {
+    // App writes share a main-actor context; keep each identity lookup and save free of suspension.
     private let modelContext: ModelContext
+    private let settings: SettingsStore?
+    private let logger = Logger(subsystem: "com.suis.stra", category: "LearningCleanup")
+    private var saveObserver: AnyCancellable?
+    private(set) var autoCleanupTask: Task<Void, Never>?
+
+    @Published private(set) var isSnapshotStale = false
 
     @Published var visibleWords: [WordRecord] = []
     @Published var visibleRows: [WordRecordRowModel] = []
@@ -52,6 +68,7 @@ final class LearningService: ObservableObject {
         SortDescriptor(\WordRecord.lookupCount, order: .reverse),
         SortDescriptor(\WordRecord.lastLookupDate, order: .reverse),
         SortDescriptor(\WordRecord.word, order: .forward),
+        SortDescriptor(\WordRecord.sourceLanguageIdentifier, order: .forward),
     ]
 
     private let pageSize = 100
@@ -60,12 +77,34 @@ final class LearningService: ObservableObject {
     private var currentSearchText = ""
     private var currentSourceLanguageIdentifier: String?
 
-    func wordRecord(for word: String) -> WordRecord? {
-        visibleWords.first { $0.word == word }
+    func wordRecord(for id: PersistentIdentifier) -> WordRecord? {
+        visibleWords.first { $0.persistentModelID == id }
     }
 
-    init(modelContext: ModelContext) {
+    init(modelContext: ModelContext, settings: SettingsStore? = nil) {
         self.modelContext = modelContext
+        self.settings = settings
+        normalizeLegacyLanguageLabels()
+        saveObserver = NotificationCenter.default.publisher(for: ModelContext.didSave, object: modelContext)
+            .sink { [weak self] _ in
+                self?.isSnapshotStale = true
+            }
+    }
+
+    func normalizeLegacyLanguageLabels() {
+        do {
+            let records = try modelContext.fetch(FetchDescriptor<WordRecord>(
+                predicate: #Predicate { $0.usesDetectedSourceLanguage == nil }
+            ))
+            for record in records {
+                guard record.usesDetectedSourceLanguage == nil else { continue }
+                record.word = WordRecord.normalizedWord(record.word)
+                record.updateSourceLanguage(record.sourceLanguageIdentifier)
+            }
+            if !records.isEmpty { try modelContext.save() }
+        } catch {
+            print("Failed to normalize legacy learning language labels: \(error)")
+        }
     }
 
     func refreshSummaryCounts() async {
@@ -103,6 +142,7 @@ final class LearningService: ObservableObject {
     }
 
     func reloadWords(filter: LearningWordFilter, searchText: String, sourceLanguageIdentifier: String? = nil) async {
+        isSnapshotStale = false
         currentFilter = filter
         currentSearchText = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         currentSourceLanguageIdentifier = Self.normalizedLanguageIdentifier(sourceLanguageIdentifier)
@@ -114,7 +154,17 @@ final class LearningService: ObservableObject {
     }
 
     func loadMoreWords() async {
+        guard !isLoadingPage else { return }
+        if isSnapshotStale {
+            await refreshIfNeeded()
+            return
+        }
         await loadMoreWords(replacingCurrentWords: false)
+    }
+
+    func refreshIfNeeded() async {
+        guard isSnapshotStale else { return }
+        await refreshAfterMutation()
     }
 
     private func loadMoreWords(replacingCurrentWords: Bool) async {
@@ -156,18 +206,18 @@ final class LearningService: ObservableObject {
     }
 
     func recordLookup(word: String, definitionText: String? = nil, sourceLanguageIdentifier: String? = nil) async {
-        let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedWord = WordRecord.normalizedWord(word)
         guard !normalizedWord.isEmpty else { return }
         let normalizedLanguage = Self.normalizedLanguageIdentifier(sourceLanguageIdentifier)
 
         do {
             let descriptor = FetchDescriptor<WordRecord>(
-                predicate: #Predicate { $0.word == normalizedWord }
+                predicate: #Predicate { $0.word == normalizedWord && $0.sourceLanguageIdentifier == normalizedLanguage }
             )
             let existing = try modelContext.fetch(descriptor).first
 
             if let record = existing {
-                record.recordLookup(definitionText: definitionText, sourceLanguageIdentifier: normalizedLanguage)
+                record.recordLookup(definitionText: definitionText)
             } else {
                 let newRecord = WordRecord(
                     word: normalizedWord,
@@ -178,6 +228,7 @@ final class LearningService: ObservableObject {
             }
 
             try modelContext.save()
+            if existing == nil { scheduleAutoCleanup() }
         } catch {
             print("Failed to record word lookup: \(error)")
         }
@@ -186,24 +237,27 @@ final class LearningService: ObservableObject {
     @discardableResult
     func updateDefinition(
         word: String,
-        definitionText: String?
+        definitionText: String?,
+        sourceLanguageIdentifier: String?
     ) async -> LearningDefinitionUpdateResult {
-        let normalizedWord = word.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedWord = WordRecord.normalizedWord(word)
         guard !normalizedWord.isEmpty else { return .unchanged }
+        let normalizedLanguage = Self.normalizedLanguageIdentifier(sourceLanguageIdentifier)
 
         do {
             let descriptor = FetchDescriptor<WordRecord>(
-                predicate: #Predicate { $0.word == normalizedWord }
+                predicate: #Predicate { $0.word == normalizedWord && $0.sourceLanguageIdentifier == normalizedLanguage }
             )
             if let record = try modelContext.fetch(descriptor).first {
                 guard record.updateDefinition(definitionText) else { return .unchanged }
                 try modelContext.save()
                 return .updated
             } else {
-                let record = WordRecord(word: normalizedWord, definitionText: definitionText)
+                let record = WordRecord(word: normalizedWord, definitionText: definitionText, sourceLanguageIdentifier: normalizedLanguage)
                 guard record.definitionText != nil else { return .unchanged }
                 modelContext.insert(record)
                 try modelContext.save()
+                scheduleAutoCleanup()
                 return .inserted
             }
         } catch {
@@ -302,8 +356,37 @@ final class LearningService: ObservableObject {
         }
     }
 
-    func cleanupOldRecords(maxRecords: Int, cleanupDays: Int) async -> Int {
-        let cutoffDate = Calendar.current.date(byAdding: .day, value: -cleanupDays, to: Date()) ?? Date()
+    static func cleanupCutoffDate(maxRecords: Int, cleanupDays: Int, now: Date = Date()) throws -> Date {
+        guard maxRecords > 0, cleanupDays > 0,
+              let cutoffDate = Calendar.current.date(byAdding: .day, value: -cleanupDays, to: now),
+              cutoffDate < now,
+              Calendar.current.dateComponents([.day], from: cutoffDate, to: now).day == cleanupDays else {
+            throw LearningCleanupError.invalidParameters
+        }
+        return cutoffDate
+    }
+
+    func scheduleAutoCleanup() {
+        guard settings?.learningAutoCleanup == true, autoCleanupTask == nil else { return }
+        autoCleanupTask = Task { [weak self] in
+            await Task.yield()
+            guard let self else { return }
+            defer { self.autoCleanupTask = nil }
+            guard !Task.isCancelled, let settings = self.settings, settings.learningAutoCleanup else { return }
+            do {
+                _ = try await self.cleanupOldRecords(
+                    maxRecords: settings.learningMaxRecords,
+                    cleanupDays: settings.learningCleanupDays,
+                    masteredOnly: true
+                )
+            } catch {
+                self.logger.error("Automatic learning cleanup failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    func cleanupOldRecords(maxRecords: Int, cleanupDays: Int, masteredOnly: Bool = false) async throws -> Int {
+        let cutoffDate = try Self.cleanupCutoffDate(maxRecords: maxRecords, cleanupDays: cleanupDays)
         var deletedCount = 0
 
         do {
@@ -326,6 +409,7 @@ final class LearningService: ObservableObject {
             if totalCount > maxRecords {
                 let excessCount = totalCount - maxRecords
                 var oldestDescriptor = FetchDescriptor<WordRecord>(
+                    predicate: masteredOnly ? #Predicate { $0.isMastered } : nil,
                     sortBy: [
                         SortDescriptor(\.lookupCount, order: .forward),
                         SortDescriptor(\.lastLookupDate, order: .forward)
@@ -434,8 +518,6 @@ final class LearningService: ObservableObject {
     }
 
     private static func normalizedLanguageIdentifier(_ identifier: String?) -> String? {
-        guard let identifier else { return nil }
-        let normalized = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        return normalized.isEmpty ? nil : normalized
+        WordRecord.normalizedLanguageIdentifier(identifier)
     }
 }

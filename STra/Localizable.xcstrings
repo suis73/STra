@@ -1,6 +1,76 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Auto cleanup runs at app startup and after adding a new word. It deletes only mastered words and may leave the total above the limit. Cleanup Now can also remove unmastered words to enforce the limit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto cleanup runs at app startup and after adding a new word. It deletes only mastered words and may leave the total above the limit. Cleanup Now can also remove unmastered words to enforce the limit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动清理会在应用启动和新增词条后执行，只删除已掌握词条，因此总数可能暂时超出上限。「立即清理」还可能删除未掌握词条，以满足数量限制。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動清理會在應用程式啟動和新增詞條後執行，只刪除已掌握詞條，因此總數可能暫時超出上限。「立即清理」還可能刪除未掌握詞條，以符合數量限制。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動整理はアプリ起動時と新しい単語の追加後に実行されます。習得済みの単語だけを削除するため、総数が上限を超えたままになる場合があります。「今すぐ整理」は、上限を守るために未習得の単語も削除する場合があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 정리는 앱 시작 시와 새 단어 추가 후에 실행됩니다. 학습을 완료한 단어만 삭제하므로 전체 개수가 한도를 초과할 수 있습니다. 「지금 정리」는 개수 제한을 맞추기 위해 학습을 완료하지 않은 단어도 삭제할 수 있습니다."
+          }
+        }
+      }
+    },
+    "Enter valid positive whole numbers for max records and cleanup days." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter valid positive whole numbers for max records and cleanup days."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最大记录数和清理天数必须为有效的正整数。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最大記錄數和清理天數必須為有效的正整數。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最大記録数と整理日数には有効な正の整数を入力してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최대 기록 수와 정리 일수에 유효한 양의 정수를 입력하세요."
+          }
+        }
+      }
+    },
     "Language pack not downloaded" : {
       "extractionState" : "manual",
       "localizations" : {

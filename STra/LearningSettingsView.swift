@@ -14,6 +14,9 @@ struct LearningSettingsView: View {
     @State private var showingCleanupConfirmation = false
     @State private var showingCleanupSettings = false
     @State private var cleanupResultMessage: String?
+    @State private var cleanupErrorMessage: String?
+    @State private var cleanupMaxRecordsText = ""
+    @State private var cleanupDaysText = ""
     @State private var exportResultMessage: String?
     @State private var searchTask: Task<Void, Never>?
 
@@ -46,11 +49,23 @@ struct LearningSettingsView: View {
         .onChange(of: sourceLanguageFilter) { _, _ in
             reloadWordsImmediately()
         }
+        .onChange(of: learningService.isSnapshotStale) { _, isStale in
+            guard isStale else { return }
+            Task { await learningService.refreshIfNeeded() }
+        }
         .onDisappear {
             searchTask?.cancel()
         }
         .sheet(isPresented: $showingCleanupSettings) {
             cleanupSettingsSheet
+        }
+        .alert(L("Cleanup"), isPresented: Binding(
+            get: { cleanupErrorMessage != nil },
+            set: { if !$0 { cleanupErrorMessage = nil } }
+        )) {
+            Button(L("Close"), role: .cancel) {}
+        } message: {
+            Text(cleanupErrorMessage ?? "")
         }
         .confirmationDialog(
             L("Cleanup Old Records?"),
@@ -86,7 +101,7 @@ struct LearningSettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("Auto Cleanup"))
                         .font(.headline)
-                    Text(L("This will delete mastered words older than %lld days and remove excess records beyond %lld.", model.settings.learningCleanupDays, model.settings.learningMaxRecords))
+                    Text(L("Auto cleanup runs at app startup and after adding a new word. It deletes only mastered words and may leave the total above the limit. Cleanup Now can also remove unmastered words to enforce the limit."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -109,6 +124,12 @@ struct LearningSettingsView: View {
                 cleanupNowButton
             }
 
+            if cleanupParameters == nil {
+                Text(L("Enter valid positive whole numbers for max records and cleanup days."))
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
             if let message = cleanupResultMessage {
                 statusMessage(message, color: .green) {
                     cleanupResultMessage = nil
@@ -117,6 +138,10 @@ struct LearningSettingsView: View {
         }
         .padding(20)
         .frame(width: 420)
+        .onAppear {
+            cleanupMaxRecordsText = String(model.settings.learningMaxRecords)
+            cleanupDaysText = String(model.settings.learningCleanupDays)
+        }
     }
 
     private var cleanupToggle: some View {
@@ -130,7 +155,7 @@ struct LearningSettingsView: View {
             HStack(spacing: 8) {
                 Text(L("Max Records:"))
                     .font(.caption)
-                TextField("", value: $model.settings.learningMaxRecords, formatter: NumberFormatter())
+                TextField("", text: $cleanupMaxRecordsText)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 60)
                     .controlSize(.small)
@@ -139,12 +164,29 @@ struct LearningSettingsView: View {
             HStack(spacing: 8) {
                 Text(L("Cleanup Days:"))
                     .font(.caption)
-                TextField("", value: $model.settings.learningCleanupDays, formatter: NumberFormatter())
+                TextField("", text: $cleanupDaysText)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 60)
                     .controlSize(.small)
             }
         }
+        .onChange(of: cleanupMaxRecordsText) { _, _ in saveValidCleanupParameters() }
+        .onChange(of: cleanupDaysText) { _, _ in saveValidCleanupParameters() }
+    }
+
+    private var cleanupParameters: (maxRecords: Int, days: Int)? {
+        guard let maxRecords = Int(cleanupMaxRecordsText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let days = Int(cleanupDaysText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              (try? LearningService.cleanupCutoffDate(maxRecords: maxRecords, cleanupDays: days)) != nil else {
+            return nil
+        }
+        return (maxRecords, days)
+    }
+
+    private func saveValidCleanupParameters() {
+        guard let parameters = cleanupParameters else { return }
+        model.settings.learningMaxRecords = parameters.maxRecords
+        model.settings.learningCleanupDays = parameters.days
     }
 
     private var cleanupNowButton: some View {
@@ -155,6 +197,7 @@ struct LearningSettingsView: View {
                 .font(.caption)
         }
         .controlSize(.small)
+        .disabled(cleanupParameters == nil)
     }
 
     private var headerRow: some View {
@@ -419,7 +462,7 @@ struct LearningSettingsView: View {
         }
     }
 
-    private var paginationTriggerRowID: String? {
+    private var paginationTriggerRowID: PersistentIdentifier? {
         guard learningService.hasMoreWords,
               !learningService.isLoadingPage,
               !learningService.visibleRows.isEmpty else {
@@ -461,15 +504,21 @@ struct LearningSettingsView: View {
 
     private func cleanupOldRecords() {
         Task {
-            let deleted = await learningService.cleanupOldRecords(
-                maxRecords: model.settings.learningMaxRecords,
-                cleanupDays: model.settings.learningCleanupDays
-            )
-            cleanupResultMessage = L("Deleted %lld records", deleted)
+            do {
+                let deleted = try await learningService.cleanupOldRecords(
+                    maxRecords: model.settings.learningMaxRecords,
+                    cleanupDays: model.settings.learningCleanupDays
+                )
+                cleanupResultMessage = L("Deleted %lld records", deleted)
+            } catch {
+                cleanupErrorMessage = error.localizedDescription
+            }
         }
     }
 
     private func presentCleanupConfirmation() {
+        guard cleanupParameters != nil else { return }
+        saveValidCleanupParameters()
         guard showingCleanupSettings else {
             showingCleanupConfirmation = true
             return
@@ -522,7 +571,7 @@ struct LearningSettingsView: View {
 }
 
 struct WordRecordRowModel: Identifiable, Equatable {
-    let id: String
+    let id: PersistentIdentifier
     let word: String
     let sourceLanguageName: String
     let definitionText: String?
@@ -532,7 +581,7 @@ struct WordRecordRowModel: Identifiable, Equatable {
     let needsReview: Bool
 
     init(record: WordRecord, now: Date) {
-        id = record.word
+        id = record.persistentModelID
         word = record.word
         sourceLanguageName = LearningLanguageDisplay.name(for: record.sourceLanguageIdentifier)
         definitionText = record.definitionText?

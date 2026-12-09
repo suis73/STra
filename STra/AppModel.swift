@@ -9,32 +9,19 @@ import UserNotifications
 struct OverlayContent: Equatable {
     var word: String
     var phonetic: String?
-    var primaryTranslationState: OverlayPrimaryTranslationState
-    var usesCompactPrimaryTranslationStyle: Bool
     var dictionarySections: [OverlayDictionarySection]
     var sourceLanguageIdentifier: String?
 
     init(
         word: String,
         phonetic: String?,
-        primaryTranslationState: OverlayPrimaryTranslationState,
-        usesCompactPrimaryTranslationStyle: Bool,
         dictionarySections: [OverlayDictionarySection] = [],
         sourceLanguageIdentifier: String? = nil
     ) {
         self.word = word
         self.phonetic = phonetic
-        self.primaryTranslationState = primaryTranslationState
-        self.usesCompactPrimaryTranslationStyle = usesCompactPrimaryTranslationStyle
         self.dictionarySections = dictionarySections
         self.sourceLanguageIdentifier = sourceLanguageIdentifier
-    }
-
-    nonisolated var translation: String {
-        if case .ready(let text, _) = primaryTranslationState {
-            return text
-        }
-        return word
     }
 
     nonisolated var dictionaryEntries: [DictionaryEntry] {
@@ -93,6 +80,7 @@ struct OverlayPronunciationRequest: Equatable {
 nonisolated struct LearningDefinitionCommit: Equatable, Sendable {
     let word: String
     let definitionText: String
+    let sourceLanguageIdentifier: String?
 }
 
 nonisolated struct OverlayStatePublicationDecision: Equatable, Sendable {
@@ -134,13 +122,6 @@ enum LearningLookupPersistenceCoordinator {
 
         await updateDefinition(commit)
     }
-}
-
-enum OverlayPrimaryTranslationState: Equatable {
-    case loading
-    case ready(String, isFallback: Bool)
-    case empty
-    case failed(String)
 }
 
 struct OverlayDictionarySection: Equatable, Identifiable {
@@ -446,7 +427,7 @@ final class AppModel: ObservableObject {
     let permissions: PermissionManager
     let translationBridge: TranslationBridge
     var modelContext: ModelContext
-    lazy var learningService = LearningService(modelContext: modelContext)
+    lazy var learningService = LearningService(modelContext: modelContext, settings: settings)
     private var _languagePackManager: Any?
 
     @available(macOS 15.0, *)
@@ -488,6 +469,7 @@ final class AppModel: ObservableObject {
     private var localOutsideClickMonitor: Any?
     private var overlayLayoutRefreshWorkItem: DispatchWorkItem?
     private var translationServiceInitialized = false
+    private let startsSystemServices: Bool
     private var isParagraphRegionInteractionActive = false
     private var shouldRestoreParagraphOverlayAfterManualRegionCancel = true
     private var isPersistentSentencePresentationPending = false
@@ -513,6 +495,7 @@ final class AppModel: ObservableObject {
         startsSystemServices: Bool = true,
         sentenceTranslationService: SentenceTranslationService? = nil
     ) {
+        self.startsSystemServices = startsSystemServices
         let resolvedSettings = settings ?? SettingsStore()
         let resolvedPermissions = permissions ?? PermissionManager()
         self.settings = resolvedSettings
@@ -597,9 +580,6 @@ final class AppModel: ObservableObject {
         default:
             break
         }
-        if #available(macOS 15.0, *) {
-            ensureTranslationService()
-        }
         isHotkeyActive = false
         activeLookupMode = .word
         isParagraphOverlayPinned = false
@@ -647,9 +627,6 @@ final class AppModel: ObservableObject {
 
     private func handleRegionHotkey() {
         guard !isParagraphRegionInteractionActive else { return }
-        if #available(macOS 15.0, *) {
-            ensureTranslationService()
-        }
         dismissOverlay()
         isHotkeyActive = true
         beginNewManualParagraphRegionSelection()
@@ -1265,34 +1242,29 @@ final class AppModel: ObservableObject {
         let googleLookup = googleTarget.flatMap { GoogleDictionaryLookup(detectedLanguage: detectedLanguage, target: $0) }
         let youdaoRoutes = settings.youdaoDictionaryRoutes(for: word, language: detectedLanguage)
         let includesFreeDictionary = settings.shouldLookupFreeDictionary(language: detectedLanguage)
-        let usesSentencePair = shouldPerformLookup(for: word)
-        let languagePair = resolveLookupLanguagePair(for: word, detectedLanguage: detectedLanguage)
-        let sourceLanguage = languagePair.translationSource
-        let targetLanguage = languagePair.targetLanguage
-        let pronunciationLanguage = detectedLanguage ?? (usesSentencePair ? languagePair.knownSourceIdentifier : nil)
         let supportedDictionarySources = dictionarySources(
             includesSystem: !systemDictionaryIDs.isEmpty,
             includesYoudao: !youdaoRoutes.isEmpty,
             includesGoogle: googleLookup != nil,
             includesFreeDictionary: includesFreeDictionary
         )
-        guard usesSentencePair || !supportedDictionarySources.isEmpty else {
+        guard !supportedDictionarySources.isEmpty else {
             hideOverlay()
             return
         }
 
         let applySideEffects: @MainActor () -> Void = { [self] in
-            if usesSentencePair && settings.playWordPronunciation {
+            if settings.playWordPronunciation {
                 speechService.speak(
                     word,
-                    language: pronunciationLanguage.flatMap { Locale.Language(identifier: $0).languageCode?.identifier },
+                    language: detectedLanguage.flatMap { Locale.Language(identifier: $0).languageCode?.identifier },
                     provider: settings.wordTTSProvider,
                     useAmericanAccent: settings.englishAccent.isAmerican,
                     performance: performance
                 )
             }
 
-            if usesSentencePair && settings.copyWord {
+            if settings.copyWord {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
                 pasteboard.setString(word, forType: .string)
@@ -1306,38 +1278,14 @@ final class AppModel: ObservableObject {
             sources: supportedDictionarySources,
             youdaoRoutes: youdaoRoutes,
             googleLookup: googleLookup,
-            primaryTranslationState: usesSentencePair
-                ? (languagePair.isSameLanguage ? .ready(word, isFallback: false) : .loading)
-                : .empty,
-            sourceLanguageIdentifier: pronunciationLanguage
+            sourceLanguageIdentifier: detectedLanguage
         )
         updateOverlay(state: .result(initialContent), anchor: mouseLocation)
         commit?.markPresented()
 
-        let awaitResults: @MainActor () async -> Void = { [weak self, onlineDictionaryService, systemDictionaryService, translationBridge] in
+        let awaitResults: @MainActor () async -> Void = { [weak self, onlineDictionaryService, systemDictionaryService] in
             guard let self else { return }
             await withTaskGroup(of: Void.self) { group in
-                if usesSentencePair && !languagePair.isSameLanguage {
-                    if #available(macOS 15.0, *) {
-                        group.addTask { [weak self, translationBridge] in
-                            guard let self else { return }
-                            let translationState = await self.loadPrimaryTranslationState(
-                                word: word,
-                                languagePair: languagePair,
-                                sourceLanguage: sourceLanguage,
-                                targetLanguage: targetLanguage,
-                                translationBridge: translationBridge
-                            )
-                            await self.applyPrimaryTranslationState(
-                                translationState,
-                                lookupID: lookupID,
-                                anchor: mouseLocation
-                            )
-                        }
-                        await Task.yield()
-                    }
-                }
-
                 if !systemDictionaryIDs.isEmpty {
                     group.addTask { [weak self] in
                         let matches = await systemDictionaryService.lookup(word, language: detectedLanguage, selectedIDs: systemDictionaryIDs)
@@ -1382,15 +1330,6 @@ final class AppModel: ObservableObject {
             }
         }
 
-        if !usesSentencePair {
-            await awaitResults()
-            if !Task.isCancelled, activeLookupID == lookupID,
-               case .result(let content) = overlayState, content.dictionarySections.isEmpty {
-                hideOverlay()
-            }
-            return
-        }
-
         await LearningLookupPersistenceCoordinator.run(
             recordLookup: { [learningService] in
                 if let commit {
@@ -1400,7 +1339,7 @@ final class AppModel: ObservableObject {
                 performance?.begin(.learningRecord)
                 await learningService.recordLookup(
                     word: word,
-                    sourceLanguageIdentifier: languagePair.knownSourceIdentifier
+                    sourceLanguageIdentifier: detectedLanguage
                 )
                 performance?.end(.learningRecord, outcome: .succeeded)
             },
@@ -1417,14 +1356,16 @@ final class AppModel: ObservableObject {
                 }
                 return LearningDefinitionCommit(
                     word: finalContent.word,
-                    definitionText: definitionText
+                    definitionText: definitionText,
+                    sourceLanguageIdentifier: detectedLanguage
                 )
             },
             updateDefinition: { [learningService] commit in
                 performance?.begin(.learningDefinition)
                 _ = await learningService.updateDefinition(
                     word: commit.word,
-                    definitionText: commit.definitionText
+                    definitionText: commit.definitionText,
+                    sourceLanguageIdentifier: commit.sourceLanguageIdentifier
                 )
                 performance?.end(.learningDefinition, outcome: .succeeded)
             }
@@ -1524,8 +1465,6 @@ final class AppModel: ObservableObject {
         var content = OverlayContent(
             word: term,
             phonetic: nil,
-            primaryTranslationState: .empty,
-            usesCompactPrimaryTranslationStyle: true,
             dictionarySections: [.init(sourceType: .system, state: .loading)],
             sourceLanguageIdentifier: pronunciationLanguage
         )
@@ -1589,8 +1528,9 @@ final class AppModel: ObservableObject {
         )
         updateOverlay(state: .paragraphResult(initialContent), anchor: mouseLocation)
 
-        Task {
-            await performThirdPartySentenceTranslations(
+        paragraphTranslationTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            await self.performThirdPartySentenceTranslations(
                 text: snapshot.text,
                 sourceLanguage: languagePair.sourceIdentifier,
                 targetLanguage: languagePair.targetIdentifier,
@@ -1802,14 +1742,11 @@ final class AppModel: ObservableObject {
         sources: [DictionarySource],
         youdaoRoutes: [YoudaoDictionaryRoute],
         googleLookup: GoogleDictionaryLookup?,
-        primaryTranslationState: OverlayPrimaryTranslationState,
         sourceLanguageIdentifier: String?
     ) -> OverlayContent {
         return OverlayContent(
             word: word,
             phonetic: nil,
-            primaryTranslationState: primaryTranslationState,
-            usesCompactPrimaryTranslationStyle: !sources.isEmpty,
             dictionarySections: sources.flatMap { source in
                 if source.type == .youdao {
                     return youdaoRoutes.map {
@@ -1823,84 +1760,6 @@ final class AppModel: ObservableObject {
             },
             sourceLanguageIdentifier: sourceLanguageIdentifier
         )
-    }
-
-    private func loadPrimaryTranslationState(
-        word: String,
-        languagePair: LookupLanguagePair,
-        sourceLanguage: Locale.Language?,
-        targetLanguage: Locale.Language,
-        translationBridge: TranslationBridge
-    ) async -> OverlayPrimaryTranslationState {
-        if #available(macOS 15.0, *) {
-            if !languagePair.isAutomaticSource {
-                let status = await languageAvailabilityStatus(for: languagePair)
-                guard status == .installed else {
-                    return .failed(message(for: status))
-                }
-            }
-
-            do {
-                let translated = try await translationBridge.translate(
-                    text: word,
-                    source: sourceLanguage,
-                    target: targetLanguage
-                ).trimmingCharacters(in: .whitespacesAndNewlines)
-
-                return translated.isEmpty ? .empty : .ready(translated, isFallback: false)
-            } catch TranslationError.timeout {
-                return .failed("Translation timeout. Please try again.")
-            } catch {
-                return .failed("Translation failed: \(error.localizedDescription)")
-            }
-        } else {
-            return .failed("Translation requires macOS 15")
-        }
-    }
-
-    private func applyPrimaryTranslationState(
-        _ state: OverlayPrimaryTranslationState,
-        lookupID: UUID,
-        anchor: CGPoint
-    ) {
-        var updatedContent: OverlayContent?
-        updateOverlayContent(for: lookupID, anchor: anchor) { content in
-            switch state {
-            case .ready:
-                content.primaryTranslationState = state
-            case .loading:
-                content.primaryTranslationState = .loading
-            case .empty, .failed:
-                content.primaryTranslationState = Self.primaryTranslationStateAfterPrimaryTranslationUpdate(
-                    incomingState: state,
-                    currentState: content.primaryTranslationState,
-                    dictionarySections: content.dictionarySections
-                )
-            }
-            updatedContent = content
-        }
-
-        if updatedContent != nil {
-            if case .ready = state {
-                lookupPerformanceContext(for: lookupID)?.mark(.translationFirstReady)
-            }
-        }
-    }
-
-    nonisolated static func primaryTranslationStateAfterPrimaryTranslationUpdate(
-        incomingState: OverlayPrimaryTranslationState,
-        currentState: OverlayPrimaryTranslationState,
-        dictionarySections: [OverlayDictionarySection]
-    ) -> OverlayPrimaryTranslationState {
-        switch incomingState {
-        case .ready, .loading:
-            return incomingState
-        case .empty, .failed:
-            if case .ready(_, let isFallback) = currentState, isFallback {
-                return currentState
-            }
-            return fallbackPrimaryTranslationState(from: dictionarySections) ?? incomingState
-        }
     }
 
     private func applyParagraphTranslationState(
@@ -1980,10 +1839,7 @@ final class AppModel: ObservableObject {
         let originalText = originalText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !originalText.isEmpty else { return }
 
-        paragraphTranslationTask?.cancel()
-        if let activeOCRValidationID, activeOCRValidationID == activeLookupID {
-            cancelActiveLookupWork()
-        }
+        cancelActiveLookupWork(outcome: .superseded)
         let lookupID = UUID()
         activeLookupID = lookupID
         let anchor = overlayAnchor
@@ -2233,26 +2089,17 @@ final class AppModel: ObservableObject {
     private func resolveManualImageTranslationLanguagePair(from image: CGImage) async -> LookupLanguagePair {
         let configuredPair = configuredLanguagePair()
         let preferredLanguages = settings.ocrPreferredLanguages
-        guard configuredPair.isAutomaticSource || (
-            settings.bidirectionalTranslationEnabled
-                && LookupLanguagePairResolver.supportsBidirectionalDetection(for: configuredPair)
-        ), ocrService.isPrepared(preferredLanguages: preferredLanguages) else {
-            return configuredPair
-        }
+        guard ocrService.isPrepared(preferredLanguages: preferredLanguages) else { return configuredPair }
 
-        do {
+        return await ImageSentenceTranslationLanguagePairResolver.resolveManualRegionPair(
+            configuredPair: configuredPair,
+            bidirectionalEnabled: settings.bidirectionalTranslationEnabled
+        ) {
             let lines = try await ocrService.recognizeLines(
                 in: image,
                 preferredLanguages: preferredLanguages
             )
-            let recognizedText = OCRService.recognizedText(from: lines)
-            return ImageSentenceTranslationLanguagePairResolver.resolveManualRegionPair(
-                recognizedText: recognizedText,
-                configuredPair: configuredPair,
-                bidirectionalEnabled: settings.bidirectionalTranslationEnabled
-            )
-        } catch {
-            return configuredPair
+            return OCRService.recognizedText(from: lines)
         }
     }
 
@@ -2280,6 +2127,7 @@ final class AppModel: ObservableObject {
                 }
             }
 
+            ensureTranslationService()
             do {
                 let translatedText = try await translationBridge.translate(
                     text: sourceText,
@@ -2372,10 +2220,6 @@ final class AppModel: ObservableObject {
     nonisolated static func learningDefinitionText(from content: OverlayContent) -> String? {
         var lines: [String] = []
 
-        if case .ready(let translation, _) = content.primaryTranslationState {
-            appendUniqueLine(translation, to: &lines)
-        }
-
         for section in content.dictionarySections {
             if let translation = section.googlePlainTranslation {
                 appendUniqueLine(translation, to: &lines)
@@ -2418,23 +2262,6 @@ final class AppModel: ObservableObject {
         mutate(&content)
         guard content != previousContent else { return }
         updateOverlay(state: .result(content), anchor: anchor)
-    }
-
-    nonisolated private static func fallbackPrimaryTranslationState(
-        from dictionarySections: [OverlayDictionarySection]
-    ) -> OverlayPrimaryTranslationState? {
-        for section in dictionarySections where section.sourceType == .system {
-            guard case .ready(let entry) = section.state,
-                  let primaryTranslation = entry.definitions.first?.translation else {
-                continue
-            }
-
-            let fallback = primaryTranslation.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !fallback.isEmpty else { continue }
-            return .ready(fallback, isFallback: true)
-        }
-
-        return nil
     }
 
     private func updateParagraphOverlayContent(
@@ -2837,16 +2664,12 @@ final class AppModel: ObservableObject {
 
         guard notifyUser else { return }
 
-        guard let firstUnavailable = pairs.lazy.compactMap({ pair in
-            let status = statusesByKey[pair.key] ?? .unsupported
-            return status == .installed ? nil : status
-        }).first else {
-            return
-        }
+        guard let forward = pairs.first,
+              let status = statusesByKey[forward.key], status != .installed else { return }
 
         sendNotification(
             title: L("STra"),
-            body: message(for: firstUnavailable)
+            body: message(for: status)
         )
     }
 
@@ -2857,25 +2680,12 @@ final class AppModel: ObservableObject {
         )
     }
 
-    private func resolveLookupLanguagePair(for observedText: String, detectedLanguage: String? = nil) -> LookupLanguagePair {
+    private func resolveParagraphLanguagePair(for text: String) -> LookupLanguagePair {
         LookupLanguagePairResolver.resolve(
             configuredPair: configuredLanguagePair(),
-            observedText: observedText,
-            bidirectionalEnabled: settings.bidirectionalTranslationEnabled,
-            detectedLanguage: detectedLanguage
-        )
-    }
-
-    private func shouldPerformLookup(for observedText: String) -> Bool {
-        LookupLanguagePairResolver.shouldLookup(
-            configuredPair: configuredLanguagePair(),
-            observedText: observedText,
+            observedText: text,
             bidirectionalEnabled: settings.bidirectionalTranslationEnabled
         )
-    }
-
-    private func resolveParagraphLanguagePair(for text: String) -> LookupLanguagePair {
-        resolveLookupLanguagePair(for: text)
     }
 
     private func paragraphLanguageOptions(for pair: LookupLanguagePair) -> [ParagraphTranslationLanguageOption] {
@@ -2978,14 +2788,12 @@ final class AppModel: ObservableObject {
             retrySupportedStatuses: false
         )
 
-        func firstUnavailableStatus() -> CachedLanguageAvailabilityStatus {
-            pairs.lazy
-                .map { statusesByKey[$0.key] ?? .unsupported }
-                .first { $0 != .installed }
-                ?? .installed
+        func forwardStatus() -> CachedLanguageAvailabilityStatus {
+            guard let forward = pairs.first else { return .installed }
+            return statusesByKey[forward.key] ?? .unsupported
         }
 
-        var status = firstUnavailableStatus()
+        var status = forwardStatus()
 
         guard retryTransientStatus, status != .installed else {
             return status.translationStatus
@@ -2997,7 +2805,7 @@ final class AppModel: ObservableObject {
                 for: pairs,
                 retrySupportedStatuses: false
             )
-            status = firstUnavailableStatus()
+            status = forwardStatus()
             if status == .installed {
                 break
             }
@@ -3162,6 +2970,8 @@ final class AppModel: ObservableObject {
         }
         lookupTask?.cancel()
         lookupTask = nil
+        paragraphTranslationTask?.cancel()
+        paragraphTranslationTask = nil
         activeLookupID = nil
         activeSelectedTextProbeRequest = nil
         speechService.stopSpeaking()
@@ -3193,7 +3003,7 @@ final class AppModel: ObservableObject {
 
     @available(macOS 15.0, *)
     private func ensureTranslationService() {
-        guard !translationServiceInitialized else { return }
+        guard startsSystemServices, !translationServiceInitialized else { return }
         translationServiceInitialized = true
         createTranslationServiceWindowIfNeeded()
         warmupTranslationService()
@@ -3316,6 +3126,7 @@ final class AppModel: ObservableObject {
     }
 
     private func syncOverlayDismissalMonitoring() {
+        guard startsSystemServices else { return }
         if OverlayEscapeDismissalPolicy.shouldMonitor(
             isParagraphOverlayPresented: isSentenceTranslationPresented,
             isTapKeptOverlayPresented: isTapKeptOverlayPresented
@@ -3432,6 +3243,24 @@ final class AppModel: ObservableObject {
         print("[SelectedTextRoute] \(message())")
 #endif
     }
+
+#if DEBUG
+    func startSelectedTextSentenceLookupForTesting(_ text: String) async {
+        cancelActiveLookupWork(outcome: .superseded)
+        activeLookupMode = .selectedTextSentence
+        isTapKeptOverlayPresented = true
+        let lookupID = UUID()
+        activeLookupID = lookupID
+        await performSelectedTextSentenceLookup(
+            snapshot: SelectedTextSnapshot(
+                text: text, selectedRange: NSRange(location: 0, length: text.utf16.count),
+                bounds: nil, sourceAppIdentifier: nil
+            ),
+            lookupID: lookupID,
+            mouseLocation: .zero
+        )
+    }
+#endif
 
     private func describe(point: CGPoint) -> String {
         "(\(format(point.x)), \(format(point.y)))"
