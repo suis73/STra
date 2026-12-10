@@ -41,6 +41,11 @@ nonisolated enum SinglePressLookupRouter {
             return "missingSnapshot"
         }
 
+        if selectionSnapshot.selectedRange.location != NSNotFound,
+           selectionSnapshot.selectedRange.length == 0 {
+            return "emptySelection"
+        }
+
         guard isMeaningfulSelectedText(selectionSnapshot.text) else {
             return "nonMeaningfulText"
         }

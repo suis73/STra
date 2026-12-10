@@ -147,6 +147,71 @@ final class SinglePressLookupRequestTests: XCTestCase {
 }
 
 final class SelectedTextProbePolicyTests: XCTestCase {
+    func testCaretDoesNotReadCurrentLineFromRangeOrMarkerAPIs() throws {
+        let calls = ProbeCallRecorder()
+        let candidate = makeCandidate(
+            calls: calls, directText: "Current editor line",
+            range: NSRange(location: 7, length: 0), rangeText: "Current editor line",
+            markerText: "Current editor line", attributedText: "Current editor line",
+            bounds: CGRect(x: 10, y: 20, width: 200, height: 18)
+        )
+        let snapshot = try XCTUnwrap(resolve(candidate))
+        XCTAssertEqual(snapshot.selectedRange, NSRange(location: 7, length: 0))
+        XCTAssertEqual(snapshot.text, "")
+        XCTAssertEqual(calls.values, ["selectedText", "selectedRange"])
+        let reason = SinglePressLookupRouter.selectedTextRejectionReason(
+            mouseLocation: CGPoint(x: 20, y: 25), selectionSnapshot: snapshot
+        )
+        XCTAssertEqual(reason, "emptySelection")
+        XCTAssertFalse(ClipboardFallbackPolicy.shouldTryAfterAccessibilityRejection(reason))
+    }
+
+    func testCaretTakesPriorityOverUncertainMarkerTextInEitherCandidateOrder() throws {
+        let caret = makeCandidate(
+            calls: ProbeCallRecorder(), directText: nil,
+            range: NSRange(location: 7, length: 0), rangeText: nil,
+            markerText: "Current line", attributedText: nil, bounds: nil
+        )
+        let uncertain = makeCandidate(
+            calls: ProbeCallRecorder(), directText: nil, range: nil, rangeText: nil,
+            markerText: "Current line", attributedText: nil,
+            bounds: CGRect(x: 10, y: 20, width: 200, height: 18)
+        )
+        for candidates in [[caret, uncertain], [uncertain, caret]] {
+            let snapshot = try XCTUnwrap(SelectedTextProbePolicy.snapshot(
+                candidates: AnySequence(candidates), sourceAppIdentifier: "com.apple.Notes",
+                normalizeBounds: { $0 }, diagnostics: SelectedTextDiagnostics(isEnabled: false)
+            ))
+            XCTAssertEqual(snapshot.selectedRange, NSRange(location: 7, length: 0))
+            XCTAssertEqual(SinglePressLookupRouter.resolve(
+                mouseLocation: CGPoint(x: 20, y: 25), isSelectedTextTranslationEnabled: true,
+                hasAccessibilityPermission: true, selectionSnapshot: snapshot
+            ), .ocrWord)
+        }
+    }
+
+    func testRealSelectionIsNotHiddenByAnUnfocusedCaretCandidate() throws {
+        let caret = makeCandidate(
+            calls: ProbeCallRecorder(), directText: nil,
+            range: NSRange(location: 7, length: 0), rangeText: nil,
+            markerText: nil, attributedText: nil, bounds: nil
+        )
+        let selected = makeCandidate(
+            calls: ProbeCallRecorder(), directText: "Selected words",
+            range: NSRange(location: 3, length: 14), rangeText: nil,
+            markerText: nil, attributedText: nil, bounds: nil
+        )
+        let snapshot = try XCTUnwrap(SelectedTextProbePolicy.snapshot(
+            candidates: AnySequence([caret, selected]), sourceAppIdentifier: "com.apple.Notes",
+            normalizeBounds: { $0 }, diagnostics: SelectedTextDiagnostics(isEnabled: false)
+        ))
+        XCTAssertEqual(snapshot.text, "Selected words")
+        XCTAssertEqual(SinglePressLookupRouter.resolve(
+            mouseLocation: .zero, isSelectedTextTranslationEnabled: true,
+            hasAccessibilityPermission: true, selectionSnapshot: snapshot
+        ), .selectedTextSentence(snapshot))
+    }
+
     func testKnownRangeFastPathDoesNotReadMarkerAttributedOrBounds() throws {
         let calls = ProbeCallRecorder()
         let candidate = makeCandidate(

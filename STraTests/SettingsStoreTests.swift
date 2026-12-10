@@ -859,6 +859,30 @@ final class SelectedTextLookupRoutingTests: XCTestCase {
         XCTAssertEqual(intent, .selectedTextSentence(snapshot))
     }
 
+    func testExplicitEmptyRangeRejectsStaleTextEvenWhenMouseIsInsideBounds() {
+        let snapshot = SelectedTextSnapshot(
+            text: "Editor returned its current line", selectedRange: NSRange(location: 10, length: 0),
+            bounds: CGRect(x: 100, y: 100, width: 300, height: 24),
+            sourceAppIdentifier: "com.apple.Notes"
+        )
+        XCTAssertEqual(SinglePressLookupRouter.resolve(
+            mouseLocation: CGPoint(x: 140, y: 110), isSelectedTextTranslationEnabled: true,
+            hasAccessibilityPermission: true, selectionSnapshot: snapshot
+        ), .ocrWord)
+        XCTAssertFalse(ClipboardFallbackPolicy.shouldTryAfterAccessibilityRejection("emptySelection"))
+    }
+
+    func testEditorWholeLineCopyIsNotAcceptedAsSelectedText() {
+        XCTAssertTrue(ClipboardFallbackPolicy.isEmptySelectionCopy(
+            editorMetadata: Data(#"{"version":1,"isFromEmptySelection":true}"#.utf8)
+        ))
+        for metadata in [nil, Data(), Data("invalid".utf8), Data("[]".utf8),
+                         Data(#"{"isFromEmptySelection":false}"#.utf8),
+                         Data(#"{"other":true}"#.utf8)] as [Data?] {
+            XCTAssertFalse(ClipboardFallbackPolicy.isEmptySelectionCopy(editorMetadata: metadata))
+        }
+    }
+
     func testClipboardFallbackRequiresPasteboardChange() {
         XCTAssertFalse(
             ClipboardFallbackPolicy.shouldReadCopiedText(

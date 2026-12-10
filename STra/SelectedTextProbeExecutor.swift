@@ -266,6 +266,8 @@ nonisolated enum SelectedTextProbePolicy {
         diagnostics: SelectedTextDiagnostics = .system,
         isCancelled: () -> Bool = { false }
     ) -> SelectedTextSnapshot? {
+        var emptySelection: SelectedTextSnapshot?
+        var uncertainSelection: SelectedTextSnapshot?
         for candidate in candidates {
             guard !isCancelled() else { return nil }
 
@@ -282,6 +284,17 @@ nonisolated enum SelectedTextProbePolicy {
                     length: directText?.utf16.count ?? 0
                 )
             let hasKnownRange = isKnown(selectedRange)
+
+            // A caret is positive evidence of no selection, even if marker APIs return its line.
+            if selectedRange.location != NSNotFound, selectedRange.length == 0 {
+                emptySelection = SelectedTextSnapshot(
+                    text: "",
+                    selectedRange: selectedRange,
+                    bounds: nil,
+                    sourceAppIdentifier: sourceAppIdentifier
+                )
+                continue
+            }
 
             if let directText, hasKnownRange {
                 return SelectedTextSnapshot(
@@ -344,7 +357,7 @@ nonisolated enum SelectedTextProbePolicy {
             }
 
             guard !isCancelled() else { return nil }
-            return SelectedTextSnapshot(
+            let snapshot = SelectedTextSnapshot(
                 text: resolvedText,
                 selectedRange: NSRange(
                     location: selectedRange.location,
@@ -355,9 +368,12 @@ nonisolated enum SelectedTextProbePolicy {
                 bounds: resolvedBounds,
                 sourceAppIdentifier: sourceAppIdentifier
             )
+            if hasKnownRange { return snapshot }
+            // Keep looking for an explicit selection or caret before trusting marker text.
+            if uncertainSelection == nil { uncertainSelection = snapshot }
         }
 
-        return nil
+        return isCancelled() ? nil : emptySelection ?? uncertainSelection
     }
 
     private static func normalized(_ text: String?) -> String? {

@@ -31,6 +31,15 @@ nonisolated struct SelectedTextSnapshot: Equatable, Sendable {
 }
 
 nonisolated enum ClipboardFallbackPolicy {
+    // VS Code/Monaco tags whole-line copies made without a selection.
+    static func isEmptySelectionCopy(editorMetadata: Data?) -> Bool {
+        guard let editorMetadata,
+              let metadata = try? JSONSerialization.jsonObject(with: editorMetadata) as? [String: Any] else {
+            return false
+        }
+        return metadata["isFromEmptySelection"] as? Bool == true
+    }
+
     static func shouldReadCopiedText(
         originalChangeCount: Int,
         currentChangeCount: Int
@@ -490,9 +499,10 @@ nonisolated final class SelectedTextService: @unchecked Sendable {
         }
 
         var cfRange = CFRange()
-        guard AXValueGetValue(axValue, .cfRange, &cfRange), cfRange.length > 0 else {
+        guard AXValueGetValue(axValue, .cfRange, &cfRange),
+              cfRange.location >= 0, cfRange.length >= 0 else {
             if let debugContext {
-                debugLog("\(debugContext) AXSelectedTextRange empty or unreadable")
+                debugLog("\(debugContext) AXSelectedTextRange invalid or unreadable")
             }
             return nil
         }
@@ -763,6 +773,13 @@ nonisolated final class SelectedTextService: @unchecked Sendable {
             currentChangeCount: pasteboard.changeCount
         ) else {
             debugLog("clipboard fallback: pasteboard unchanged")
+            return nil
+        }
+
+        guard !ClipboardFallbackPolicy.isEmptySelectionCopy(
+            editorMetadata: pasteboard.data(forType: NSPasteboard.PasteboardType("vscode-editor-data"))
+        ) else {
+            debugLog("clipboard fallback: editor copied a line without a selection")
             return nil
         }
 
