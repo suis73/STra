@@ -230,8 +230,6 @@ struct DictionarySettingsView: View {
     @State private var sentenceSources: [SentenceTranslationSource] = []
     @StateObject private var ttsTester = TTSLatencyTester()
     @StateObject private var sentenceLatencyTester = SentenceLatencyTester()
-    @State private var hasTestedTTS = false
-    @State private var hasTestedSentence = false
     @State private var selectedTab: DictionaryTab = .dictionary
     var hidesScrollIndicator: Bool = false
 
@@ -277,19 +275,6 @@ struct DictionarySettingsView: View {
         .onAppear {
             loadSources()
             loadSentenceSources()
-            if !hasTestedTTS {
-                hasTestedTTS = true
-                Task { await ttsTester.testAllProviders() }
-            }
-            if !hasTestedSentence {
-                hasTestedSentence = true
-                Task {
-                    await sentenceLatencyTester.testAll(
-                        sources: sentenceSources,
-                        configurations: model.settings.llmProviderConfigurations
-                    )
-                }
-            }
         }
     }
 
@@ -574,6 +559,11 @@ struct DictionarySettingsView: View {
                 Text(L("Drag to reorder service priority. Enabled services will be shown in the paragraph translation panel."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Text(L("API keys in STra are managed by macOS Keychain. When prompted, choose Always Allow so STra can access the relevant credentials without repeated prompts."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
             }
             .padding(.horizontal)
             .padding(.top)

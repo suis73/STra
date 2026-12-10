@@ -1559,6 +1559,24 @@ private struct GeminiGenerateContentResponse: Decodable {
     }
 }
 
+private func readKeychainCredential(matching attributes: [String: Any]) throws -> String? {
+    var query = attributes
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    if status == errSecItemNotFound { return nil }
+    guard status == errSecSuccess else {
+        throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+    }
+    guard let data = item as? Data,
+          let value = String(data: data, encoding: .utf8) else {
+        throw CocoaError(.fileReadCorruptFile)
+    }
+    return value
+}
+
 enum LLMProviderCredentialStore {
     private static let service = "com.suis.stra.llm"
 #if DEBUG
@@ -1566,6 +1584,10 @@ enum LLMProviderCredentialStore {
 #endif
 
     static func apiKey(for provider: SentenceTranslationSource.SourceType) -> String? {
+        try? readAPIKey(for: provider)
+    }
+
+    static func readAPIKey(for provider: SentenceTranslationSource.SourceType) throws -> String? {
         guard provider.isLLMProvider else { return nil }
 
 #if DEBUG
@@ -1574,26 +1596,7 @@ enum LLMProviderCredentialStore {
         }
 #endif
 
-        var query = baseQuery(for: provider)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess,
-              let data = item as? Data,
-              let apiKey = String(data: data, encoding: .utf8) else {
-            return nil
-        }
-
-        return apiKey
-    }
-
-    static func hasAPIKey(for provider: SentenceTranslationSource.SourceType) -> Bool {
-        guard let apiKey = apiKey(for: provider)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
-            return false
-        }
-        return !apiKey.isEmpty
+        return try readKeychainCredential(matching: baseQuery(for: provider))
     }
 
     @discardableResult
@@ -2015,32 +2018,17 @@ enum ImageTranslationCredentialStore {
 #endif
 
     static func secret(for provider: ImageTranslationProvider) -> String? {
+        try? readSecret(for: provider)
+    }
+
+    static func readSecret(for provider: ImageTranslationProvider) throws -> String? {
 #if DEBUG
         if let testSecret = testSecretOverrides[provider] {
             return testSecret
         }
 #endif
 
-        var query = baseQuery(for: provider)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess,
-              let data = item as? Data,
-              let secret = String(data: data, encoding: .utf8) else {
-            return nil
-        }
-
-        return secret
-    }
-
-    static func hasSecret(for provider: ImageTranslationProvider) -> Bool {
-        guard let secret = secret(for: provider)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
-            return false
-        }
-        return !secret.isEmpty
+        return try readKeychainCredential(matching: baseQuery(for: provider))
     }
 
     @discardableResult

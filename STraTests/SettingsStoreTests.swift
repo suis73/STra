@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import STra
 
@@ -1627,4 +1628,100 @@ final class SystemDictionaryTests: XCTestCase {
         XCTAssertTrue(matches.isEmpty)
     }
 
+}
+
+@MainActor
+final class CredentialEditingTests: XCTestCase {
+    private enum TestError: Error { case denied }
+
+    func testRenderingInactiveEditorDoesNotReadOrWriteCredentials() {
+        var reads = 0
+        var writes = 0
+        let host = NSHostingView(rootView: CredentialEditor(
+            state: .constant(CredentialEditingState()),
+            placeholder: "Required",
+            load: { reads += 1; return "existing-key" },
+            write: { _ in writes += 1; return true }
+        ))
+        host.frame = NSRect(x: 0, y: 0, width: 600, height: 100)
+        host.layoutSubtreeIfNeeded()
+        _ = host.fittingSize
+        XCTAssertEqual(reads, 0)
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testEditReadsOnceAndCancelDoesNotChangeStoredCredential() {
+        var state = CredentialEditingState()
+        var reads = 0
+        var stored = "existing-key"
+        let load = { reads += 1; return stored }
+        state.beginEditing(load: load)
+        state.beginEditing(load: load)
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(state.text, stored)
+        state.text = "unsaved-change"
+        state.cancel()
+        XCTAssertEqual(stored, "existing-key")
+        XCTAssertFalse(state.isEditing)
+        XCTAssertEqual(state.text, "")
+        XCTAssertFalse(state.save { stored = $0; return true })
+        XCTAssertEqual(stored, "existing-key")
+    }
+
+    func testDeniedReadCannotSaveOrEraseAnExistingCredential() {
+        var state = CredentialEditingState()
+        var stored = "existing-key"
+        state.beginEditing { throw TestError.denied }
+        XCTAssertFalse(state.isEditing)
+        XCTAssertEqual(state.failure, .read)
+        XCTAssertFalse(state.save { stored = $0; return true })
+        XCTAssertEqual(stored, "existing-key")
+        state.beginEditing { stored }
+        XCTAssertTrue(state.isEditing)
+        XCTAssertNil(state.failure)
+        XCTAssertEqual(state.text, stored)
+    }
+
+    func testSaveFailureKeepsDraftAndSuccessfulRetryClearsIt() {
+        var state = CredentialEditingState()
+        var stored = "existing-key"
+        state.beginEditing { stored }
+        state.text = "replacement-key"
+        XCTAssertFalse(state.save { _ in false })
+        XCTAssertTrue(state.isEditing)
+        XCTAssertEqual(state.failure, .save)
+        XCTAssertEqual(state.text, "replacement-key")
+        XCTAssertEqual(stored, "existing-key")
+        XCTAssertTrue(state.save { stored = $0; return true })
+        XCTAssertEqual(stored, "replacement-key")
+        XCTAssertFalse(state.isEditing)
+        XCTAssertEqual(state.text, "")
+        XCTAssertNil(state.failure)
+    }
+
+    func testClearingCredentialRequiresExplicitSave() {
+        var state = CredentialEditingState()
+        var stored = "existing-key"
+        state.beginEditing { stored }
+        state.text = ""
+        XCTAssertEqual(stored, "existing-key")
+        state.cancel()
+        XCTAssertEqual(stored, "existing-key")
+        state.beginEditing { stored }
+        state.text = ""
+        XCTAssertTrue(state.save { stored = $0; return true })
+        XCTAssertEqual(stored, "")
+    }
+
+    func testNewCredentialStartsEmptyAndWritesOnlyWhenSaved() {
+        var state = CredentialEditingState()
+        var writes: [String] = []
+        state.beginEditing { nil }
+        XCTAssertTrue(state.isEditing)
+        XCTAssertEqual(state.text, "")
+        state.text = "new-token"
+        XCTAssertTrue(writes.isEmpty)
+        XCTAssertTrue(state.save { writes.append($0); return true })
+        XCTAssertEqual(writes, ["new-token"])
+    }
 }

@@ -771,9 +771,7 @@
         }
       }
     },
-    "--" : {
-
-    },
+    "--" : {},
     "%@ %@" : {
       "localizations" : {
         "en" : {
@@ -784,12 +782,8 @@
         }
       }
     },
-    "%lld" : {
-
-    },
-    "%lld%%" : {
-
-    },
+    "%lld" : {},
+    "%lld%%" : {},
     "Developer Debugging" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -965,9 +959,7 @@
         }
       }
     },
-    "•" : {
-
-    },
+    "•" : {},
     "About" : {
       "comment" : "About menu item",
       "extractionState" : "stale",
@@ -1000,42 +992,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "關於"
-          }
-        }
-      }
-    },
-    "About STra" : {
-      "comment" : "About menu item",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "About STra"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "STraについて"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "STra 정보"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关于 STra"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關於 STra"
           }
         }
       }
@@ -5835,9 +5791,7 @@
         }
       }
     },
-    "No %@ text to pronounce" : {
-
-    },
+    "No %@ text to pronounce" : {},
     "No token required, supports UK/US accent" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5864,11 +5818,36 @@
     "The model reached its output limit before finishing the translation. Please try again." : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "The model reached its output limit before finishing the translation. Please try again." } },
-        "ja" : { "stringUnit" : { "state" : "translated", "value" : "モデルが出力上限に達し、翻訳を完了できませんでした。もう一度お試しください。" } },
-        "ko" : { "stringUnit" : { "state" : "translated", "value" : "모델이 출력 한도에 도달하여 번역을 완료하지 못했습니다. 다시 시도해 주세요." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "模型达到输出上限，翻译尚未完成。请重试。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "模型達到輸出上限，翻譯尚未完成。請重試。" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model reached its output limit before finishing the translation. Please try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モデルが出力上限に達し、翻訳を完了できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델이 출력 한도에 도달하여 번역을 완료하지 못했습니다. 다시 시도해 주세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型达到输出上限，翻译尚未完成。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型達到輸出上限，翻譯尚未完成。請重試。"
+          }
+        }
       }
     },
     "No translation result" : {
@@ -9559,6 +9538,181 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在識別滑鼠所在的英文段落"
+          }
+        }
+      }
+    },
+    "Edit Credentials" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Credentials"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑凭据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯憑證"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証情報を編集"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인증 정보 편집"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장"
+          }
+        }
+      }
+    },
+    "Could not read credentials." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read credentials."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取凭据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取憑證。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証情報を読み込めませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인증 정보를 읽을 수 없습니다."
+          }
+        }
+      }
+    },
+    "Could not save credentials." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save credentials."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存凭据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存憑證。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "認証情報を保存できませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인증 정보를 저장할 수 없습니다."
+          }
+        }
+      }
+    },
+    "API keys in STra are managed by macOS Keychain. When prompted, choose Always Allow so STra can access the relevant credentials without repeated prompts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API keys in STra are managed by macOS Keychain. When prompted, choose Always Allow so STra can access the relevant credentials without repeated prompts."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 STra 中设置的 API Key 由系统钥匙串管理。使用相关翻译功能时，请在系统授权弹窗中选择「始终允许」，以避免重复询问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 STra 中設定的 API Key 由系統鑰匙圈管理。使用相關翻譯功能時，請在系統授權提示中選擇「永遠允許」，以避免重複詢問。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "STra に設定した API キーは macOS のキーチェーンで管理されます。認証ダイアログで「常に許可」を選択すると、該当する認証情報へのアクセス時に毎回確認されなくなります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "STra에 설정한 API 키는 macOS 키체인에서 관리됩니다. 인증 창에서 ‘항상 허용’을 선택하면 관련 인증 정보에 접근할 때 반복해서 묻지 않습니다."
           }
         }
       }

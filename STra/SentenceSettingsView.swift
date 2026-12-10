@@ -12,7 +12,6 @@ struct SentenceSettingsView: View {
     @EnvironmentObject var model: AppModel
     @State private var sources: [SentenceTranslationSource] = []
     @StateObject private var latencyTester = SentenceLatencyTester()
-    @State private var hasTestedLatency = false
     var hidesScrollIndicator: Bool = false
 
     var body: some View {
@@ -24,6 +23,11 @@ struct SentenceSettingsView: View {
                     Text(L("Drag to reorder service priority. Enabled services will be shown in the paragraph translation panel."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Text(L("API keys in STra are managed by macOS Keychain. When prompted, choose Always Allow so STra can access the relevant credentials without repeated prompts."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
                 }
                 .padding(.horizontal)
                 .padding(.top)
@@ -88,15 +92,6 @@ struct SentenceSettingsView: View {
         .scrollIndicators(hidesScrollIndicator ? .hidden : .automatic, axes: .vertical)
         .onAppear {
             loadSources()
-            if !hasTestedLatency {
-                hasTestedLatency = true
-                Task {
-                    await latencyTester.testAll(
-                        sources: sources,
-                        configurations: model.settings.llmProviderConfigurations
-                    )
-                }
-            }
         }
     }
 
@@ -129,7 +124,7 @@ struct SentenceServiceRow: View {
     var onToggle: () -> Void
     var onConfigurationChange: () -> Void
     @StateObject private var localizationManager = LocalizationManager.shared
-    @State private var apiKeyText = ""
+    @State private var credentialState = CredentialEditingState()
 
     private var isNativeUnavailable: Bool {
         if source.isNative {
@@ -165,10 +160,6 @@ struct SentenceServiceRow: View {
                         if !source.isNative {
                             latencyView
                         }
-
-                        if showsMissingAPIKeyBadge {
-                            missingAPIKeyBadge
-                        }
                     }
                     Text(localizedSubtitle)
                         .font(.system(size: 11))
@@ -185,8 +176,8 @@ struct SentenceServiceRow: View {
                     .controlSize(.small)
                     .disabled(isNativeUnavailable)
                     .onChange(of: source.isEnabled) { _, _ in
+                        credentialState.cancel()
                         onToggle()
-                        loadAPIKey()
                     }
             }
             .padding(.vertical, 8)
@@ -225,9 +216,6 @@ struct SentenceServiceRow: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(Color.accentColor.opacity(isNativeUnavailable ? 0 : 0.3), lineWidth: source.isNative ? 1.5 : 0)
         )
-        .onAppear {
-            loadAPIKey()
-        }
     }
 
     @ViewBuilder
@@ -419,14 +407,16 @@ struct SentenceServiceRow: View {
 
             if source.type.requiresAPIKey || source.type.acceptsOptionalAPIKey {
                 llmFieldRow(title: source.type.requiresAPIKey ? L("API Key") : L("API Key Optional")) {
-                    SecureField(
-                        source.type.requiresAPIKey ? L("Required") : L("Optional"),
-                        text: $apiKeyText
+                    CredentialEditor(
+                        state: $credentialState,
+                        placeholder: source.type.requiresAPIKey ? L("Required") : L("Optional"),
+                        load: { try LLMProviderCredentialStore.readAPIKey(for: source.type) },
+                        write: { value in
+                            let saved = LLMProviderCredentialStore.setAPIKey(value, for: source.type)
+                            if saved { onConfigurationChange() }
+                            return saved
+                        }
                     )
-                    .onChange(of: apiKeyText) { _, newValue in
-                        LLMProviderCredentialStore.setAPIKey(newValue, for: source.type)
-                        onConfigurationChange()
-                    }
                 }
             }
 
@@ -461,28 +451,6 @@ struct SentenceServiceRow: View {
                 .font(.system(size: 12))
         }
         .padding(.leading, 52)
-    }
-
-    private var showsMissingAPIKeyBadge: Bool {
-        source.isEnabled
-            && source.type.requiresAPIKey
-            && !LLMProviderCredentialStore.hasAPIKey(for: source.type)
-    }
-
-    private var missingAPIKeyBadge: some View {
-        Text(L("API Key Required"))
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(.orange)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                Capsule()
-                    .fill(Color.orange.opacity(0.12))
-            )
-    }
-
-    private func loadAPIKey() {
-        apiKeyText = LLMProviderCredentialStore.apiKey(for: source.type) ?? ""
     }
 }
 
@@ -539,7 +507,7 @@ struct ImageTranslationSettingsSection: View {
 private struct ImageTranslationProviderRow: View {
     let provider: ImageTranslationProvider
     @ObservedObject var settings: SettingsStore
-    @State private var secretText = ""
+    @State private var credentialState = CredentialEditingState()
 
     private var configuration: ImageTranslationProviderConfiguration {
         settings.imageTranslationProviderConfiguration(for: provider)
@@ -553,7 +521,7 @@ private struct ImageTranslationProviderRow: View {
             },
             set: { isEnabled in
                 settings.updateImageTranslationSource(provider: provider, isEnabled: isEnabled)
-                loadSecret()
+                credentialState.cancel()
             }
         )
     }
@@ -610,13 +578,12 @@ private struct ImageTranslationProviderRow: View {
                     }
 
                     imageFieldRow(title: L("V2 Access Token")) {
-                        SecureField(L("Required"), text: $secretText)
-                            .onChange(of: secretText) { _, newValue in
-                                ImageTranslationCredentialStore.setSecret(newValue, for: provider)
-                            }
-                            .onAppear {
-                                loadSecret()
-                            }
+                        CredentialEditor(
+                            state: $credentialState,
+                            placeholder: L("Required"),
+                            load: { try ImageTranslationCredentialStore.readSecret(for: provider) },
+                            write: { ImageTranslationCredentialStore.setSecret($0, for: provider) }
+                        )
                     }
 
                     imageFieldRow(title: L("Endpoint")) {
@@ -639,7 +606,7 @@ private struct ImageTranslationProviderRow: View {
                         Spacer()
                         Button {
                             settings.resetImageTranslationProviderConfiguration(for: provider)
-                            secretText = ""
+                            credentialState.cancel()
                         } label: {
                             Label(L("Reset Defaults"), systemImage: "arrow.counterclockwise")
                                 .font(.system(size: 11, weight: .medium))
@@ -662,9 +629,6 @@ private struct ImageTranslationProviderRow: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(.quaternary, lineWidth: 0.5)
         )
-        .onAppear {
-            loadSecret()
-        }
     }
 
     @ViewBuilder
@@ -696,8 +660,7 @@ private struct ImageTranslationProviderRow: View {
 
     private var showsMissingCredentialsBadge: Bool {
         isEnabled.wrappedValue
-            && (configuration.appID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || !ImageTranslationCredentialStore.hasSecret(for: provider))
+            && configuration.appID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var missingCredentialsBadge: some View {
@@ -710,9 +673,5 @@ private struct ImageTranslationProviderRow: View {
                 Capsule()
                     .fill(Color.orange.opacity(0.12))
             )
-    }
-
-    private func loadSecret() {
-        secretText = ImageTranslationCredentialStore.secret(for: provider) ?? ""
     }
 }
