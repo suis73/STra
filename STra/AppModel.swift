@@ -1986,12 +1986,12 @@ final class AppModel: ObservableObject {
                         } else {
                             return (
                                 service.type,
-                                .failed(String(localized: "No translation result")),
+                                .failed(L("No translation result")),
                                 Date().timeIntervalSince(start)
                             )
                         }
                     } catch {
-                        let message = "\(String(localized: "Translation failed")): \(error.localizedDescription)"
+                        let message = L("Translation failed: %@", error.localizedDescription)
                         return (service.type, .failed(message), Date().timeIntervalSince(start))
                     }
                 }
@@ -2077,7 +2077,7 @@ final class AppModel: ObservableObject {
         } catch {
             guard !Task.isCancelled, activeLookupID == lookupID else { return }
 
-            let message = "\(String(localized: "Image translation failed")): \(error.localizedDescription)"
+            let message = L("Image translation failed: %@", error.localizedDescription)
             applyInPlaceImageTranslationState(
                 .failed(message),
                 lookupID: lookupID
@@ -2152,7 +2152,7 @@ final class AppModel: ObservableObject {
             } catch TranslationError.timeout {
                 return .failed("Translation timeout. Please try again.")
             } catch {
-                return .failed("Translation failed: \(error.localizedDescription)")
+                return .failed(L("Translation failed: %@", error.localizedDescription))
             }
         } else {
             return .failed("Translation requires macOS 15")
@@ -2716,8 +2716,7 @@ final class AppModel: ObservableObject {
     }
 
     private func displayName(forLanguageIdentifier identifier: String) -> String {
-        AppLanguage(rawValue: identifier)?.displayName
-            ?? Locale.current.localizedString(forIdentifier: identifier)
+        LocalizationManager.shared.locale.localizedString(forIdentifier: identifier)
             ?? identifier
     }
 

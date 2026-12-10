@@ -90,6 +90,7 @@ struct OverlayView: View {
                 overlayContent
             }
         }
+        .environment(\.locale, localizationManager.locale)
     }
 
     @ViewBuilder
@@ -644,9 +645,9 @@ struct OverlayView: View {
     private static func formatTranslationDuration(_ duration: TimeInterval) -> String {
         if duration < 1 {
             let milliseconds = Int((duration * 1000).rounded())
-            return "\(milliseconds)ms"
+            return L("%lld ms", milliseconds)
         }
-        return String(format: "%.1fs", duration)
+        return L("%.1f s", duration)
     }
 
     @ViewBuilder
@@ -1091,7 +1092,7 @@ struct OverlayView: View {
                 .padding(.bottom, 12)
             } else {
                 if let phonetic = entry.phonetic {
-                    Text(phonetic)
+                    Text(DictionaryPhoneticDisplay.text(phonetic))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 18)
@@ -1123,7 +1124,7 @@ struct OverlayView: View {
     @ViewBuilder
     private func dictionarySourceSectionHeader(_ section: OverlayDictionarySection, isFirst: Bool) -> some View {
         let config = dictionarySourceConfig(for: section.sourceType)
-        let locale = LocalizationManager.shared.currentLanguage.localeIdentifier.map(Locale.init(identifier:)) ?? .current
+        let locale = LocalizationManager.shared.locale
         let title: String = {
             if let lookup = section.googleLookup {
                 let source = lookup.source?.label(locale: locale) ?? section.googleDetectedSource.flatMap {
@@ -1278,7 +1279,7 @@ struct OverlayView: View {
         _ phonetic: String,
         resistsHorizontalCompression: Bool
     ) -> some View {
-        Text(phonetic)
+        Text(DictionaryPhoneticDisplay.text(phonetic))
             .font(.system(size: 11, weight: .regular, design: .monospaced))
             .foregroundStyle(.secondary)
             .lineLimit(1)
@@ -2648,7 +2649,7 @@ private struct AutoDismissErrorView: View {
                 Image(systemName: "clock")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
-                Text(String(format: "%.0fs", max(1, remainingSeconds)))
+                Text(L("%.0f s", max(1, remainingSeconds)))
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -2673,5 +2674,18 @@ private struct AutoDismissErrorView: View {
                 onDismiss()
             }
         }
+    }
+}
+
+// Accent markers added by the dictionary parser, including saved entries.
+enum DictionaryPhoneticDisplay {
+    static func text(_ phonetic: String) -> String {
+        var result = phonetic
+        if result.hasPrefix("英 ") {
+            result = L("UK") + result.dropFirst()
+        } else if result.hasPrefix("美 ") {
+            result = L("US") + result.dropFirst()
+        }
+        return result.replacingOccurrences(of: " 美 ", with: " " + L("US") + " ")
     }
 }

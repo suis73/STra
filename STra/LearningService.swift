@@ -24,8 +24,7 @@ enum LearningLanguageDisplay {
             return L("Unknown")
         }
 
-        return AppLanguage(rawValue: identifier)?.displayName
-            ?? Locale.current.localizedString(forIdentifier: identifier)
+        return LocalizationManager.shared.locale.localizedString(forIdentifier: identifier)
             ?? identifier
     }
 }

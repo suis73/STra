@@ -550,15 +550,15 @@ enum TTSError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedProvider:
-            return "Unsupported TTS provider"
+            return L("Unsupported TTS provider")
         case .invalidURL:
-            return "Invalid URL"
+            return L("Invalid URL")
         case .networkError(let error):
-            return "Network error: \(error.localizedDescription)"
+            return L("Network error: %@", error.localizedDescription)
         case .invalidResponse:
-            return "Invalid response from server"
+            return L("Invalid response from server")
         case .audioDecodeError:
-            return "Failed to decode audio data"
+            return L("Failed to decode audio data")
         }
     }
 }

@@ -145,9 +145,9 @@ extension SentenceTranslationSource.SourceType {
     var displayName: String {
         switch self {
         case .native:
-            return String(localized: "Native Translation")
+            return L("Native Translation")
         case .google:
-            return String(localized: "Google Translate")
+            return L("Google Translate")
         case .openAI:
             return "OpenAI"
         case .anthropic:
@@ -166,21 +166,21 @@ extension SentenceTranslationSource.SourceType {
     var subtitle: String {
         switch self {
         case .native:
-            return String(localized: "System Translation")
+            return L("System Translation")
         case .google:
-            return String(localized: "Google web translation")
+            return L("Google web translation")
         case .openAI:
-            return String(localized: "OpenAI API translation")
+            return L("OpenAI API translation")
         case .anthropic:
-            return String(localized: "Claude API translation")
+            return L("Claude API translation")
         case .gemini:
-            return String(localized: "Gemini API translation")
+            return L("Gemini API translation")
         case .deepSeek:
-            return String(localized: "DeepSeek API translation")
+            return L("DeepSeek API translation")
         case .ollama:
-            return String(localized: "Local Ollama translation")
+            return L("Local Ollama translation")
         case .omlx:
-            return String(localized: "Local oMLX translation")
+            return L("Local oMLX translation")
         }
     }
 

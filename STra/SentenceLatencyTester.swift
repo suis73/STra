@@ -95,14 +95,14 @@ final class SentenceLatencyTester: ObservableObject {
             }
 
             guard let translation = result, !translation.isEmpty else {
-                return .failed(String(localized: "Empty response"))
+                return .failed(L("Empty response"))
             }
 
             let elapsed = Date().timeIntervalSince(startTime) * 1000  // Convert to ms
             return .success(elapsed)
 
         } catch is TimeoutError {
-            return .failed(String(localized: "Request timeout"))
+            return .failed(L("Request timeout"))
         } catch let error as SentenceTranslationError {
             let message = error.localizedDescription
             return .failed(message)

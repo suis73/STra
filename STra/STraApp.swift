@@ -12,6 +12,7 @@ import os.log
 
 @main
 struct STraApp: App {
+    @StateObject private var localizationManager = LocalizationManager.shared
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
@@ -20,7 +21,7 @@ struct STraApp: App {
         }
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button("Settings...") {
+                Button(localizationManager.localizedString("Settings...")) {
                     NSApp.sendAction(#selector(AppDelegate.openSettingsWindow), to: nil, from: nil)
                 }
                 .keyboardShortcut(",", modifiers: .command)

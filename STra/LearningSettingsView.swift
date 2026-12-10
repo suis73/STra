@@ -600,15 +600,12 @@ struct WordRecordRowModel: Identifiable, Equatable {
         } else if calendar.isDateInTomorrow(date) {
             return L("Tomorrow")
         } else {
-            return reviewDateFormatter.string(from: date)
+            let formatter = DateFormatter()
+            formatter.locale = LocalizationManager.shared.locale
+            formatter.setLocalizedDateFormatFromTemplate("MMMd")
+            return formatter.string(from: date)
         }
     }
-
-    private static let reviewDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MM/dd"
-        return formatter
-    }()
 }
 
 struct WordRecordRow: View, Equatable {

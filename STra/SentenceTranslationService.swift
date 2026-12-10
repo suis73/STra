@@ -1109,20 +1109,20 @@ extension SentenceTranslationError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidRequest:
-            return "Invalid translation request."
+            return L("Invalid translation request.")
         case .invalidResponse:
-            return "The translation service returned an invalid response."
+            return L("The translation service returned an invalid response.")
         case .outputLimitReached(let provider):
-            return "\(provider): \(String(localized: "The model reached its output limit before finishing the translation. Please try again."))"
+            return L("%@: %@", provider, L("The model reached its output limit before finishing the translation. Please try again."))
         case .unsupportedImageLanguage(let provider):
-            return "\(provider): \(String(localized: "Unsupported image translation language"))"
+            return L("%@: %@", provider, L("Unsupported image translation language"))
         case .missingConfiguration(let provider, let field):
-            return "\(provider) requires \(field)."
+            return L("%@ requires %@.", provider, L(field))
         case .providerRejected(let provider, let code, let message):
             if let message, !message.isEmpty {
-                return "\(provider) rejected the request (code \(code): \(message))."
+                return L("%@ rejected the request (code %lld: %@).", provider, code, message)
             }
-            return "\(provider) rejected the request (code \(code))."
+            return L("%@ rejected the request (code %lld).", provider, code)
         }
     }
 }
@@ -1824,7 +1824,7 @@ final class ImageTranslationService {
             return message
         }
 
-        return "\(message). V2 image translation requires a valid V2 Access Token; APP Secret cannot be used as the bearer token."
+        return L("%@. V2 image translation requires a valid V2 Access Token; APP Secret cannot be used as the bearer token.", message)
     }
 
     private func isBaiduImageV2Request(_ request: URLRequest) -> Bool {

@@ -95,7 +95,7 @@ struct TTSServiceRow: View {
             Text("--")
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(.tertiary)
-                .frame(width: 60, alignment: .trailing)
+                .frame(minWidth: 60, alignment: .trailing)
         case .testing:
             HStack(spacing: 4) {
                 ProgressView()
@@ -105,7 +105,7 @@ struct TTSServiceRow: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
-            .frame(width: 60)
+            .frame(minWidth: 60)
         case .offline:
             Text(L("Local"))
                 .font(.system(size: 11, weight: .medium))
@@ -116,12 +116,12 @@ struct TTSServiceRow: View {
                     Capsule()
                         .fill(Color.secondary.opacity(0.1))
                 )
-                .frame(width: 60)
+                .frame(minWidth: 60)
         case .success(let ms):
             Text(formattedLatency(ms))
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(ms < 500 ? .green : (ms < 1000 ? .orange : .red))
-                .frame(width: 60, alignment: .trailing)
+                .frame(minWidth: 60, alignment: .trailing)
         case .failed:
             Text(L("Failed"))
                 .font(.system(size: 11, weight: .medium))
@@ -132,15 +132,15 @@ struct TTSServiceRow: View {
                     Capsule()
                         .fill(Color.red.opacity(0.1))
                 )
-                .frame(width: 60)
+                .frame(minWidth: 60)
         }
     }
 
     private func formattedLatency(_ ms: TimeInterval) -> String {
         if ms < 1000 {
-            return String(format: "%.0f ms", ms)
+            return L("%.0f ms", ms)
         } else {
-            return String(format: "%.1f s", ms / 1000)
+            return L("%.1f s", ms / 1000)
         }
     }
 }
@@ -865,7 +865,7 @@ struct IntegratedDictionaryRow: View {
     var onToggle: () -> Void
 
     private var dictionaryLocale: Locale {
-        LocalizationManager.shared.currentLanguage.localeIdentifier.map(Locale.init(identifier:)) ?? .current
+        LocalizationManager.shared.locale
     }
 
     var body: some View {
@@ -1054,7 +1054,7 @@ private struct SystemDictionarySelection: View {
     }
 
     private func languageNames(for dictionary: SystemDictionary) -> String {
-        let locale = LocalizationManager.shared.currentLanguage.localeIdentifier.map(Locale.init(identifier:)) ?? .current
+        let locale = LocalizationManager.shared.locale
         return dictionary.sourceLanguages.map { locale.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: " · ")
     }
 }
@@ -1063,7 +1063,7 @@ private struct YoudaoChineseTargetSelection: View {
     @ObservedObject var settings: SettingsStore
 
     var body: some View {
-        let locale = LocalizationManager.shared.currentLanguage.localeIdentifier.map(Locale.init(identifier:)) ?? .current
+        let locale = LocalizationManager.shared.locale
         VStack(alignment: .leading, spacing: 8) {
             Text(L("Youdao lookup targets for Chinese words"))
                 .font(.caption)

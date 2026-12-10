@@ -263,7 +263,7 @@ struct SentenceServiceRow: View {
             Text("--")
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(.tertiary)
-                .frame(width: 60, alignment: .trailing)
+                .frame(minWidth: 60, alignment: .trailing)
         case .testing:
             HStack(spacing: 4) {
                 ProgressView()
@@ -273,7 +273,7 @@ struct SentenceServiceRow: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
-            .frame(width: 60)
+            .frame(minWidth: 60)
         case .local:
             Text(L("Local"))
                 .font(.system(size: 11, weight: .medium))
@@ -284,12 +284,12 @@ struct SentenceServiceRow: View {
                     Capsule()
                         .fill(Color.secondary.opacity(0.1))
                 )
-                .frame(width: 60)
+                .frame(minWidth: 60)
         case .success(let ms):
             Text(formattedLatency(ms))
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(ms < 500 ? .green : (ms < 1000 ? .orange : .red))
-                .frame(width: 60, alignment: .trailing)
+                .frame(minWidth: 60, alignment: .trailing)
         case .failed(let message):
             Text(L("Failed"))
                 .font(.system(size: 11, weight: .medium))
@@ -300,7 +300,7 @@ struct SentenceServiceRow: View {
                     Capsule()
                         .fill(Color.red.opacity(0.1))
                 )
-                .frame(width: 60)
+                .frame(minWidth: 60)
                 .overlay(
                     TooltipView(text: message ?? L("Translation failed"))
                 )
@@ -309,9 +309,9 @@ struct SentenceServiceRow: View {
 
     private func formattedLatency(_ ms: TimeInterval) -> String {
         if ms < 1000 {
-            return String(format: "%.0f ms", ms)
+            return L("%.0f ms", ms)
         } else {
-            return String(format: "%.1f s", ms / 1000)
+            return L("%.1f s", ms / 1000)
         }
     }
 

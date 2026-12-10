@@ -959,7 +959,7 @@ final class LearningExportServiceTests: XCTestCase {
         let row = LearningExportRow(record: record)
 
         XCTAssertEqual(row.word, "apple")
-        XCTAssertEqual(row.sourceLanguageName, "English")
+        XCTAssertEqual(row.sourceLanguageName, LocalizationManager.shared.locale.localizedString(forIdentifier: "en"))
         XCTAssertEqual(row.definitionText, "n. 苹果")
         XCTAssertEqual(row.lookupCount, 4)
         XCTAssertEqual(row.reviewStage, 2)
@@ -1786,5 +1786,54 @@ final class DictionaryConfigurationLookupTests: XCTestCase {
             : L("Choose dictionaries in Settings > Services > Word. For System Dictionary, select specific dictionaries.")
         XCTAssertEqual(model.overlayState, .error(message))
         XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<WordRecord>()), 0)
+    }
+}
+
+@MainActor
+final class LocalizationCoverageTests: XCTestCase {
+    func testLanguageSwitchingUsesSelectedBundleAndPreservesFormatArguments() throws {
+        let suite = "LocalizationCoverageTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let manager = LocalizationManager(defaults: defaults)
+        let cases: [(AppLanguage, String, String, String)] = [
+            (.english, "App Language", "API Key Optional", "Exported 42 words"),
+            (.chineseSimplified, "应用语言", "API Key 可选", "已导出 42 个单词"),
+            (.chineseTraditional, "應用語言", "API Key 可選", "已匯出 42 個單字"),
+            (.japanese, "アプリの言語", "API キーは任意", "42 語を書き出しました"),
+            (.korean, "앱 언어", "API 키 선택 사항", "단어 42개를 내보냈습니다"),
+        ]
+        // Repeat in reverse to catch a bundle cached from the previous selection.
+        for (language, title, credentialLabel, count) in cases + cases.reversed() {
+            manager.setLanguage(language)
+            XCTAssertEqual(manager.locale.identifier, language.rawValue)
+            XCTAssertEqual(manager.localizedString("App Language"), title)
+            XCTAssertEqual(manager.localizedString("API Key Optional"), credentialLabel)
+            XCTAssertEqual(manager.localizedString("Exported %lld words", 42), count)
+            let formatted = manager.localizedString("%@ rejected the request (code %lld: %@).", ["Provider", 401, "Detail"])
+            XCTAssertTrue(formatted.contains("Provider"))
+            XCTAssertTrue(formatted.contains("401"))
+            XCTAssertTrue(formatted.contains("Detail"))
+        }
+    }
+
+    func testSavedLanguageIsRestoredAndSystemModeClearsAppOverride() throws {
+        let suite = "LocalizationCoverageTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(AppLanguage.japanese.rawValue, forKey: AppSettingKey.appLanguage)
+        let manager = LocalizationManager(defaults: defaults)
+        XCTAssertEqual(manager.currentLanguage, .japanese)
+        XCTAssertEqual(manager.localizedString("Model"), "モデル")
+        XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages"), ["ja"])
+        manager.setLanguage(.system)
+        XCTAssertNil(defaults.persistentDomain(forName: suite)?["AppleLanguages"])
+        XCTAssertNotEqual(manager.localizedString("Model"), "")
+    }
+
+    func testAccentMarkersAreLocalizedWithoutChangingPhoneticContent() {
+        XCTAssertEqual(DictionaryPhoneticDisplay.text("英 [wɜːd] 美 [wɜːrd]"), "\(L("UK")) [wɜːd] \(L("US")) [wɜːrd]")
+        XCTAssertEqual(DictionaryPhoneticDisplay.text("美 /test/"), "\(L("US")) /test/")
+        XCTAssertEqual(DictionaryPhoneticDisplay.text("/test/"), "/test/")
     }
 }

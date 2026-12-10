@@ -119,6 +119,7 @@ struct SettingsWindowView: View {
         .onReceive(NotificationCenter.default.publisher(for: .languageChanged)) { _ in
             // Force refresh when language changes
             languageRefreshToken = UUID()
+            window?.title = L("Settings")
         }
         .onAppear {
             updateTabScrollIndicator(for: selectedTab, animated: false)
@@ -132,6 +133,7 @@ struct SettingsWindowView: View {
             scrollIndicatorResetWorkItem?.cancel()
         }
         .id(languageRefreshToken)
+        .environment(\.locale, LocalizationManager.shared.locale)
         .frame(
             width: SettingsWindowLayout.contentWidth(for: selectedTab),
             height: SettingsWindowLayout.contentHeight(for: selectedTab)
@@ -708,7 +710,7 @@ private struct OCRPreferredLanguagesRow: View {
     }
 
     private func languageName(_ identifier: String) -> String {
-        Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+        LocalizationManager.shared.locale.localizedString(forIdentifier: identifier) ?? identifier
     }
 }
 

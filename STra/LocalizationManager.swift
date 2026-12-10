@@ -9,16 +9,22 @@ final class LocalizationManager: ObservableObject {
 
     /// Custom bundle for the current language
     private var currentBundle: Bundle = .main
+    private let defaults: UserDefaults
 
-    private init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         // Load saved language preference
-        let savedLanguage = UserDefaults.standard.string(forKey: AppSettingKey.appLanguage)
+        let savedLanguage = defaults.string(forKey: AppSettingKey.appLanguage)
         if let saved = savedLanguage,
            let language = AppLanguage(rawValue: saved) {
             currentLanguage = language
-            updateBundle(for: language)
-            applyLanguage(language)
         }
+        updateBundle(for: currentLanguage)
+        applyLanguage(currentLanguage)
+    }
+
+    var locale: Locale {
+        Locale(identifier: currentLanguage.localeIdentifier ?? systemLanguageIdentifier() ?? "en")
     }
 
     func setLanguage(_ language: AppLanguage) {
@@ -74,13 +80,13 @@ final class LocalizationManager: ObservableObject {
     private func applyLanguage(_ language: AppLanguage) {
         guard let identifier = language.localeIdentifier else {
             // Reset to system default
-            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+            defaults.removeObject(forKey: "AppleLanguages")
             return
         }
 
         // Set the language preference for next launch
-        UserDefaults.standard.set([identifier], forKey: "AppleLanguages")
-        UserDefaults.standard.synchronize()
+        defaults.set([identifier], forKey: "AppleLanguages")
+        defaults.synchronize()
     }
 
     /// Get localized string with current language context (real-time)
@@ -91,13 +97,13 @@ final class LocalizationManager: ObservableObject {
     /// Get localized string with format arguments (variadic)
     func localizedString(_ key: String, _ arguments: CVarArg...) -> String {
         let format = localizedString(key)
-        return String(format: format, arguments: arguments)
+        return String(format: format, locale: locale, arguments: arguments)
     }
 
     /// Get localized string with format arguments (array)
     func localizedString(_ key: String, _ arguments: [CVarArg]) -> String {
         let format = localizedString(key)
-        return String(format: format, arguments: arguments)
+        return String(format: format, locale: locale, arguments: arguments)
     }
 }
 
@@ -154,6 +160,7 @@ struct RealtimeLocalizationModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.localizationManager, manager)
+            .environment(\.locale, manager.locale)
             .id("lang-\(manager.currentLanguage.rawValue)")
     }
 }

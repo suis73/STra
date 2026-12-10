@@ -454,11 +454,11 @@ enum OnlineDictionaryError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidResponse:
-            return "Google dictionary returned an unexpected response"
+            return L("Google dictionary returned an unexpected response")
         case .blockedByGoogle:
-            return "Google temporarily blocked automated requests"
+            return L("Google temporarily blocked automated requests")
         case .unavailable:
-            return "Google dictionary temporarily unavailable"
+            return L("Google dictionary temporarily unavailable")
         }
     }
 }
