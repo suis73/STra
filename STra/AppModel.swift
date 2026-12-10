@@ -403,6 +403,7 @@ private struct OcrWordCandidate: Sendable {
 }
 
 private enum OcrWordCandidateLoadResult: Sendable {
+    case missingDictionaryConfiguration
     case missingScreenRecordingPermission
     case captureFailed
     case submitted(DualOCR.Submission<OcrWordCandidateLoadResult>)
@@ -1072,6 +1073,9 @@ final class AppModel: ObservableObject {
         let lookupID = request.lookupID
         let mouseLocation = request.mouseLocation
         let performance = lookupPerformanceContext(for: lookupID)
+        guard settings.hasConfiguredWordDictionary else {
+            return .missingDictionaryConfiguration
+        }
         guard permissions.status.screenRecording else {
             return .missingScreenRecordingPermission
         }
@@ -1164,6 +1168,12 @@ final class AppModel: ObservableObject {
         guard !Task.isCancelled, activeLookupID == lookupID else { return }
 
         switch result {
+        case .missingDictionaryConfiguration:
+            updateOverlay(
+                state: .error(L("Choose dictionaries in Settings > Services > Word. For System Dictionary, select specific dictionaries.")),
+                anchor: request.mouseLocation
+            )
+
         case .missingScreenRecordingPermission:
             updateOverlay(
                 state: .error(L("Enable Screen Recording")),
@@ -1249,7 +1259,10 @@ final class AppModel: ObservableObject {
             includesFreeDictionary: includesFreeDictionary
         )
         guard !supportedDictionarySources.isEmpty else {
-            hideOverlay()
+            updateOverlay(
+                state: .error(L("Choose dictionaries in Settings > Services > Word. For System Dictionary, select specific dictionaries.")),
+                anchor: mouseLocation
+            )
             return
         }
 
@@ -3245,6 +3258,11 @@ final class AppModel: ObservableObject {
     }
 
 #if DEBUG
+    func startWordLookupForTesting() async {
+        handleHotkeyTrigger(at: .zero)
+        await lookupTask?.value
+    }
+
     func startSelectedTextSentenceLookupForTesting(_ text: String) async {
         cancelActiveLookupWork(outcome: .superseded)
         activeLookupMode = .selectedTextSentence

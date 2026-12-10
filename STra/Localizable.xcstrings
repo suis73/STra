@@ -9716,6 +9716,41 @@
           }
         }
       }
+    },
+    "Choose dictionaries in Settings > Services > Word. For System Dictionary, select specific dictionaries." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose dictionaries in Settings > Services > Word. For System Dictionary, select specific dictionaries."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在「设置 → 服务 → 单词」中选择词典；使用系统词典时，请勾选具体词库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在「設定 → 服務 → 單字」中選擇詞典；使用系統詞典時，請勾選具體詞庫。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「設定 → サービス → 単語」で辞書を選択してください。システム辞書を使う場合は、個別の辞書も選択してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 → 서비스 → 단어에서 사전을 선택하세요. 시스템 사전을 사용할 때는 개별 사전도 선택하세요."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

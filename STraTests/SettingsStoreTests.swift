@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SwiftData
 import XCTest
 @testable import STra
 
@@ -1723,5 +1724,67 @@ final class CredentialEditingTests: XCTestCase {
         XCTAssertTrue(writes.isEmpty)
         XCTAssertTrue(state.save { writes.append($0); return true })
         XCTAssertEqual(writes, ["new-token"])
+    }
+}
+
+@MainActor
+final class DictionaryConfigurationLookupTests: XCTestCase {
+    func testNoEnabledDictionaryPromptsInsteadOfStartingCapture() async throws {
+        try await checkLookup(enabled: [], selectedIDs: [], configured: false)
+    }
+
+    func testSystemDictionaryWithoutSpecificSelectionPrompts() async throws {
+        try await checkLookup(enabled: [.system], selectedIDs: [], configured: false)
+    }
+
+    func testDisabledSystemSelectionsAndGoogleWithoutTargetDoNotCount() async throws {
+        try await checkLookup(enabled: [], selectedIDs: ["fixture-dictionary"], configured: false)
+        try await checkLookup(enabled: [.google], selectedIDs: [], googleTarget: nil, configured: false)
+    }
+
+    func testConfiguredSystemOrOnlineDictionaryCanProceedToCaptureCheck() async throws {
+        try await checkLookup(enabled: [.system], selectedIDs: ["fixture-dictionary"], configured: true)
+        for source in [DictionarySource.SourceType.youdao, .google, .freeDictionaryAPI] {
+            try await checkLookup(enabled: [source], selectedIDs: [], configured: true)
+        }
+    }
+
+    private func checkLookup(
+        enabled: [DictionarySource.SourceType],
+        selectedIDs: Set<String>,
+        googleTarget: GoogleDictionaryLanguage? = .english,
+        configured: Bool
+    ) async throws {
+        let suite = "DictionaryConfigurationLookupTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults, loginItemStatus: false)
+        settings.dictionarySources = settings.dictionarySources.map { original in
+            var source = original
+            source.isEnabled = enabled.contains(source.type)
+            return source
+        }
+        settings.selectedSystemDictionaryIDs = selectedIDs
+        settings.googleDictionaryTarget = googleTarget
+        XCTAssertEqual(settings.hasConfiguredWordDictionary, configured)
+
+        let container = try ModelContainer(
+            for: WordRecord.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let permissions = PermissionManager()
+        XCTAssertFalse(permissions.status.screenRecording)
+        XCTAssertFalse(permissions.status.accessibility)
+        let model = AppModel(
+            settings: settings, permissions: permissions,
+            modelContext: container.mainContext, startsSystemServices: false
+        )
+        defer { model.dismissOverlay() }
+        await model.startWordLookupForTesting()
+        let message = configured
+            ? L("Enable Screen Recording")
+            : L("Choose dictionaries in Settings > Services > Word. For System Dictionary, select specific dictionaries.")
+        XCTAssertEqual(model.overlayState, .error(message))
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<WordRecord>()), 0)
     }
 }

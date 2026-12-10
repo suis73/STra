@@ -307,6 +307,16 @@ final class SettingsStore: ObservableObject {
     var activeSystemDictionaryIDs: Set<String> {
         dictionarySources.contains { $0.type == .system && $0.isEnabled } ? selectedSystemDictionaryIDs : []
     }
+    var hasConfiguredWordDictionary: Bool {
+        dictionarySources.contains { source in
+            guard source.isEnabled else { return false }
+            switch source.type {
+            case .system: return !selectedSystemDictionaryIDs.isEmpty
+            case .google: return googleDictionaryTarget != nil
+            case .youdao, .freeDictionaryAPI: return true
+            }
+        }
+    }
     @Published var youdaoChineseTargets: Set<YoudaoDictionaryRoute.Mode> {
         didSet {
             defaults.set(youdaoChineseTargets.map(\.rawValue).sorted(), forKey: AppSettingKey.youdaoChineseTargets)
